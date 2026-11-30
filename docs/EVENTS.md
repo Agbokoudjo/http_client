@@ -11,6 +11,7 @@
   - [Table of Contents](#table-of-contents)
   - [Overview](#overview)
   - [Event Constants — `HttpClientEvents`](#event-constants--httpclientevents)
+  - [Listener execution — async and errors](#listener-execution--async-and-errors)
   - [`FetchRequestEvent` — Phase 1: REQUEST](#fetchrequestevent--phase-1-request)
     - [Unique capabilities (not available on other events)](#unique-capabilities-not-available-on-other-events)
     - [All available methods](#all-available-methods)
@@ -75,6 +76,26 @@ HttpClientEvents.RESPONSE     // "http_client.response"
 HttpClientEvents.ERROR        // "http_client.error"
 HttpClientEvents.TERMINATE    // "http_client.terminate"
 ```
+
+---
+
+## Listener execution — async and errors
+
+Every phase is dispatched with `dispatchAsync`: listeners run **one after the other**, in priority order, and each one is **awaited** before the request moves on.
+
+- A listener may be `async` (refresh a token, read a cache, ask the user). The request only continues once it has settled.
+- A listener that throws — or returns a rejected promise — in `REQUEST`, `BEFORE_SEND` or `RESPONSE` **fails the request**: the error is dispatched to the `ERROR` listeners (which may recover with `setResponse()`), and if nobody recovers, `handle()` rejects with it.
+- `TERMINATE` listeners are awaited too, but their errors are ignored: the outcome is already settled and must not be replaced.
+- A slow listener delays the request, by design.
+
+```typescript
+dispatcher.addListener(HttpClientEvents.BEFORE_SEND, async (event: FetchBeforeSendEvent) => {
+  const token = await tokenStore.getFreshToken();   // awaited before the request leaves
+  event.mergeFetchOptions({ headers: { Authorization: `Bearer ${token}` } });
+});
+```
+
+> Before 2.1.0 listeners were dispatched synchronously: a promise returned by a listener was not awaited and its errors were only logged.
 
 ---
 

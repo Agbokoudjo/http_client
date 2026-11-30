@@ -12,13 +12,13 @@ export default defineConfig({
     format: ['cjs', 'esm'],
     dts: true,
     bundle: true,
-    splitting: false,
+    splitting: true,
     clean: true,
     minify: false, // Recommandé pour une lib client HTTP
     sourcemap: true,
     // CRITIQUE : On ne bundle pas le dispatcher, on le laisse en dépendance externe
     external: ['@wlindabla/event_dispatcher'],
     outExtension({ format }) {
-        return { js: format === 'esm' ? '.mjs' : '.js' };
+        return { js: format === 'esm' ? '.mjs' : '.cjs' };  
     },
 });

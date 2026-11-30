@@ -5,46 +5,25 @@
     "email": "internationaleswebservices@gmail.com",
     "company": "INTERNATIONALES WEB APPS & SERVICES"
   },
-  "version": "2.0.0",
-  "description": "Enterprise-grade HTTP client for Node.js and browsers. Event-driven architecture inspired by Symfony HttpKernel. Features: interceptors, retry logic, circuit breaker, caching, TypeScript support. Zero dependencies. Works everywhere.Universal HTTP client with superpowers! Event-driven lifecycle • Smart retry & timeout • Request/Response interceptors • Full TypeScript • Circuit breaker • Works in Node.js & browsers • Zero dependencies • Production-ready .Stop fighting with HTTP requests. @wlindabla/http_client gives you full control with events, interceptors, caching, and retry logic. Inspired by Symfony. TypeScript-first. Works everywhere. Built for production. Symfony HttpKernel architecture meets modern HTTP client. Event-driven lifecycle (REQUEST→BEFORE_SEND→RESPONSE→ERROR→TERMINATE). Delegates, interceptors, circuit breaker. Universal (Node.js + browsers). TypeScript. Production-grade.",
+  "version": "2.1.0",
+  "description": "Event-driven HTTP client for browsers and Node.js, built on fetch. Symfony HttpKernel-inspired lifecycle (events and delegate), retry, timeout, cancellation and typed errors.",
   "type": "module",
   "keywords": [
     "http",
-    "client",
-    "fetch",
-    "universal",
-    "isomorphic",
     "http-client",
-    "typescript",
-    "NodeJs",
-    "NodeJs-fetch",
-    "http-client",
-    "axios-alternative",
     "typescript",
     "nodejs",
     "browser",
     "event-driven",
-    "interceptors",
-    "circuit-breaker",
     "symfony",
-    "microservices",
-    "rest-api",
-    "universal",
-    "isomorphic",
-    "enterprise",
+    "event-dispatcher",
+    "retry",
+    "timeout",
+    "axios-alternative",
     "rest",
-    "client",
-    "axios",
-    "request",
-    "httpclient",
-    "restful",
-    "got",
-    "ky",
-    "superagent",
-    "api",
-    "INTERNATIONALES WEB APPS & SERVICES"
+    "api"
   ],
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "repository": {
@@ -55,45 +34,34 @@
     "url": "https://github.com/Agbokoudjo/http_client/issues"
   },
   "homepage": "https://github.com/Agbokoudjo/http_client#readme",
-  "packageManager": "yarn@4.12.0",
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE",
-    "docs"
-  ],
+  "packageManager": "yarn@4.19.0",
+  "files": ["dist", "README.md", "CHANGELOG.md", "LICENCE", "docs"],
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
-    },
-    "./core": {
-      "types": "./dist/core.d.ts",
-      "import": "./dist/core.mjs",
-      "require": "./dist/core.js"
-    },
-    "./contracts": {
-      "types": "./dist/contracts.d.ts",
-      "import": "./dist/contracts.mjs",
-      "require": "./dist/contracts.js"
-    },
-    "./types": {
-      "types": "./dist/types.d.ts",
-      "import": "./dist/types.mjs",
-      "require": "./dist/types.js"
-    },
-    "./exceptions": {
-      "types": "./dist/exceptions.d.ts",
-      "import": "./dist/exceptions.mjs",
-      "require": "./dist/exceptions.js"
-    },
-    "./events": {
-      "types": "./dist/events.d.ts",
-      "import": "./dist/events.mjs",
-      "require": "./dist/events.js"
-    }
+  ".": {
+    "import":  { "types": "./dist/index.d.ts",  "default": "./dist/index.mjs" },
+    "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
   },
+  "./core": {
+    "import":  { "types": "./dist/core.d.ts",  "default": "./dist/core.mjs" },
+    "require": { "types": "./dist/core.d.cts", "default": "./dist/core.cjs" }
+  },
+  "./contracts": {
+    "import":  { "types": "./dist/contracts.d.ts",  "default": "./dist/contracts.mjs" },
+    "require": { "types": "./dist/contracts.d.cts", "default": "./dist/contracts.cjs" }
+  },
+  "./types": {
+    "import":  { "types": "./dist/types.d.ts",  "default": "./dist/types.mjs" },
+    "require": { "types": "./dist/types.d.cts", "default": "./dist/types.cjs" }
+  },
+  "./exceptions": {
+    "import":  { "types": "./dist/exceptions.d.ts",  "default": "./dist/exceptions.mjs" },
+    "require": { "types": "./dist/exceptions.d.cts", "default": "./dist/exceptions.cjs" }
+  },
+  "./events": {
+    "import":  { "types": "./dist/events.d.ts",  "default": "./dist/events.mjs" },
+    "require": { "types": "./dist/events.d.cts", "default": "./dist/events.cjs" }
+  }
+},
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
@@ -101,34 +69,31 @@
     "test:coverage": "vitest run --coverage",
     "test:node": "vitest run --environment node",
     "test:browser": "vitest run --environment jsdom",
-    "test:integration": "vitest run tests/integration.test.ts",
+    "test:integration": "vitest run tests/integration",
     "test:unit": "vitest run tests/unit",
     "test:ci": "vitest run --coverage --reporter=junit --reporter=json --outputFile=test-results.json",
-    "build": "yarn cache clean && tsup",
-    "type-check": "tsc --noEmit",
+    "build": "tsup",
     "lint:fix": "eslint src --ext .ts --fix",
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "build:types": "tsc -p tsconfig.json --declaration --emitDeclarationOnly --outDir dist/types",
     "clean": "rm -rf dist coverage test-results.json",
     "lint": "eslint src tests --ext .ts",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "yarn typecheck && yarn build && yarn test && yarn lint",
-    "prepare": "yarn build",
+    "prepublishOnly": "yarn typecheck && yarn build && yarn test",
     "release": "yarn build && changeset publish"
   },
   "dependencies": {
-    "@wlindabla/event_dispatcher": "^1.2.2"
+    "@wlindabla/event_dispatcher": "^1.2.5"
   },
   "devDependencies": {
-    "@types/node": "^25.9.3",
-    "@vitest/coverage-v8": "^4.1.9",
-    "@vitest/ui": "^4.1.9",
-    "jsdom": "^29.1.1",
-    "tsup": "^8.5.1",
-    "typescript": "^6.0.3",
-    "vite": "^8.0.16",
-    "vitest": "^4.1.9"
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vitest/ui": "^5.1.2",
+    "jsdom": "^31.0.1",
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=18.0.0"

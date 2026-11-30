@@ -37,13 +37,14 @@ The native `fetch()` is a low-level primitive. Using it directly in production a
 `@wlindabla/http_client` solves all of the above with a clean, Symfony-inspired architecture:
 
 - **5-phase lifecycle events** — `REQUEST → BEFORE_SEND → RESPONSE → ERROR → TERMINATE`
-- **Automatic retry** with configurable count and exponential back-off
+- **Automatic retry** with configurable attempts and back-off (idempotent methods only by default)
 - **Configurable timeout** with `AbortController` under the hood
 - **Automatic response parsing** based on `Content-Type` or explicit `responseType`
 - **Structured error objects** — `BadResponseHttp`, `HttpFetchError` — with full context
 - **Multi-language error translation** — English, French, Spanish, German, extensible
 - **FetchDelegate pattern** — cleanly separate request lifecycle side-effects from business logic
 - **Browser & Node.js compatible** — works everywhere the Fetch API is available
+- **ESM and CommonJS** — `import` and `require()` are both supported, with matching typings
 - **Redirect-aware parsing** — detects auth/session redirects before they crash your JSON parsing
 ---
 
@@ -97,7 +98,7 @@ const response = await safeFetch({
   methodSend: 'GET',
   responseType: 'json',
   timeout: 10000,   // 10 seconds
-  retryCount: 3,    // retry up to 3 times
+  retryCount: 3,     // max 3 attempts, including the first one
 });
 
 if (response.succeeded) {

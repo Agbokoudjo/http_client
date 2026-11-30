@@ -293,6 +293,8 @@ export class FetchRequestEvent extends RequestEvent {
      * Calling this also stops event propagation.
      */
     public resolve(value: unknown): void {
+        // Short-circuit as documented: handle() waits for this resolution instead of fetching.
+        this.preventDefault();
         this.resolvePromise(value);
         this.stopPropagation();
     }
@@ -306,6 +308,7 @@ export class FetchRequestEvent extends RequestEvent {
      * Calling this also stops event propagation.
      */
     public reject(reason?: any): void {
+        this.preventDefault();
         this.rejectPromise(reason);
         this.stopPropagation();
     }

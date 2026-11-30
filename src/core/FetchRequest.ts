@@ -49,7 +49,7 @@ import {
      TerminateEvent,
     FetchBeforeSendEvent,
  } from "../events";
-import { DefaulFetchDelegate } from "./DefaultFetchDelegate";
+import { DefaultFetchDelegate } from "./DefaultFetchDelegate";
 
 import { HttpRedirectResponseError } from "../exceptions";
 
@@ -72,7 +72,7 @@ export class FetchRequest implements FetchRequestInterface {
         private readonly requestType: RequestType = RequestType.MAIN,
         private readonly eventTarget?: EventTargetRequest
     ) { 
-        this.fetchDelegate = _fetchDelegate ?? new DefaulFetchDelegate()
+        this.fetchDelegate = _fetchDelegate ?? new DefaultFetchDelegate()
         this._abortController = new AbortController();
     }
 
@@ -84,12 +84,12 @@ export class FetchRequest implements FetchRequestInterface {
 
         this.fetchDelegate.prepareRequest(this);
 
-        const requestEvent = await this.dispatchRequestEvent(); // Phase 1: REQUEST - Allows interception before sending
-
-        let fetchResponse: FetchResponseInterface;
+        let fetchResponse: FetchResponseInterface | undefined;
         let error: Error | null = null;
 
         try {
+            const requestEvent = await this.dispatchRequestEvent(); // Phase 1: REQUEST - Allows interception before sending
+
             this.fetchDelegate.requestStarted(this);
             
              if (requestEvent.getUrl() !== this._fetchRequestOptions.url) {
@@ -132,7 +132,7 @@ export class FetchRequest implements FetchRequestInterface {
             return fetchResponse!;
 
         } finally {
-            this.dispatchTerminateEvent(fetchResponse!, error);  // Phase 5: TERMINATE - Always called
+             await this.dispatchTerminateEvent(fetchResponse ?? null, error)  // Phase 5: TERMINATE - Always called
             this.fetchDelegate.requestFinished(this);
         }
     }
@@ -149,15 +149,15 @@ export class FetchRequest implements FetchRequestInterface {
         this._fetchRequestOptions.data = _data;
     }
 
-    set headers(value: HeadersInit) {
-        this.fetchRequestOptions.headers = value;
+    public set headers(value: HeadersInit) {
+        this._fetchRequestOptions.headers = value;  
     }
 
-    get method():HttpMethod {
-        return this.fetchRequestOptions.methodSend ?? "GET"
+    public get method():HttpMethod {
+        return this._fetchRequestOptions.methodSend ?? "GET"
     }
 
-    get url(): string | URL { return this.fetchRequestOptions.url; }
+    public get url(): string | URL { return this._fetchRequestOptions.url; }
 
     /**
       * Phase 1: REQUEST Event
@@ -168,7 +168,12 @@ export class FetchRequest implements FetchRequestInterface {
             this._rejectRequestPromise = reject;
         });
 
-        const event = this.eventDispatcher.dispatch(
+        // cancel() may reject this promise when no one is listening for it
+        // (REQUEST without preventDefault): this avoids an unhandledRejection. 
+        // The `await requestInterception` further down still rejects in the standard way.
+        requestInterception.catch(() => { });
+
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchRequestEvent(
                 this,
                 this._fetchRequestOptions.url,
@@ -182,12 +187,18 @@ export class FetchRequest implements FetchRequestInterface {
                 }
             ),
             HttpClientEvents.REQUEST
-        ) as FetchRequestEvent;
+        ) ;
 
         // If preventDefault() has been called, wait for manual resolution
         if (event.isDefaultPrevented()) {
-            await requestInterception;
+            const resolved = await requestInterception;
+            // resolve(response) short-circuits the fetch with that response;
+            // resolve() with no value simply lets the request continue.
+            if (resolved !== undefined && resolved !== null) {
+                event.setResponse(resolved as FetchResponseInterface);
+            }
         }
+
         return event;
     }
 
@@ -199,7 +210,7 @@ export class FetchRequest implements FetchRequestInterface {
      * modify fetch options, they cannot short-circuit the request via resolve()/reject().
      */
     private async dispatchBeforeSendEvent(): Promise<FetchBeforeSendEvent> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchBeforeSendEvent(       
                 this,
                 this._fetchRequestOptions.url,
@@ -208,7 +219,7 @@ export class FetchRequest implements FetchRequestInterface {
                 this.eventTarget
             ),
             HttpClientEvents.BEFORE_SEND
-        ) as FetchBeforeSendEvent;
+        ) ;
 
         this._fetchRequestOptions = {
             ...this._fetchRequestOptions,
@@ -224,7 +235,7 @@ export class FetchRequest implements FetchRequestInterface {
     private async dispatchResponseEvent(
         fetchResponse: FetchResponseInterface
     ): Promise<FetchResponseInterface> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchResponseEvent(
                 this,
                 fetchResponse,
@@ -240,7 +251,7 @@ export class FetchRequest implements FetchRequestInterface {
                 cancelable: true,
                 bubbles: true
             }
-        ) as FetchResponseEvent;
+        ) ;
 
         // Vérifier si event.preventDefault() a été appelé
         if (event.isDefaultPrevented()) {
@@ -258,7 +269,7 @@ export class FetchRequest implements FetchRequestInterface {
      * Phase 4: ERROR Event
      */
     private async dispatchErrorEvent(error: Error): Promise<FetchRequestErrorEvent> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchRequestErrorEvent(
                 this,
                 error,
@@ -268,7 +279,7 @@ export class FetchRequest implements FetchRequestInterface {
             ),
             HttpClientEvents.ERROR,
             { cancelable: true }
-        ) as FetchRequestErrorEvent;
+        ) ;
 
         return event;
     }
@@ -276,20 +287,25 @@ export class FetchRequest implements FetchRequestInterface {
     /**
      * Phase 5: TERMINATE Event
      */
-    private dispatchTerminateEvent(
+    private async dispatchTerminateEvent(
         response: FetchResponseInterface | null,
         error: Error | null
-    ): void {
-        this.eventDispatcher.dispatch(
-            new TerminateEvent(
-                this,
-                response,
-                error,
-                this.requestType,
-                this.eventTarget
-            ),
-            HttpClientEvents.TERMINATE
-        );
+    ): Promise<void>{
+        try {
+            await this.eventDispatcher.dispatchAsync(
+                new TerminateEvent(
+                    this,
+                    response,
+                    error,
+                    this.requestType,
+                    this.eventTarget
+                ),
+                HttpClientEvents.TERMINATE
+            );
+        } catch (error) {
+            // TERMINATE executes when the result is already finalized: a failing listener
+            // must not replace the original response or the original error.
+        }
     }
 
     /**
@@ -405,6 +421,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         retryCount = 3,
         responseType = 'json' as K,
         retryOnStatusCode = false,
+        retryMethods = DEFAULT_RETRY_METHODS,
         keepalive = false
     } = fetchRequestOptions;
 
@@ -418,9 +435,16 @@ export async function safeFetch<K extends HttpResponseType = "json">(
     if (keepalive) {
         retryCount = 1;
         timeout = 0;
-    } else if (retryCount <2 && fetchRequestOptions.retryCount !== undefined) {
-        retryCount = 3;
     }
+
+    // retryCount = nombre maximum de tentatives, toujours >= 1 (0 ou 1 => une seule tentative).
+    retryCount = Number.isFinite(retryCount) ? Math.max(1, Math.floor(retryCount)) : 3;
+
+    // Only safe methods are re-executed; POST/PATCH require an explicit opt-in.
+    const canRetry = retryMethods
+        .map((m:string) => m.toUpperCase())
+        .includes(String(methodSend).toUpperCase());
+    const maxAttempts = canRetry ? retryCount : 1;
 
     const fetchParams: RequestInit = {
         ...fetchRequestOptions,
@@ -433,14 +457,24 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         fetchParams.body = isFormData ? data : JSON.stringify(data);
     }
 
-    for (let attempt = 0; attempt < retryCount; ++attempt) {
+    // Signal provided by the caller (FetchRequest.cancel() or the user):
+    // it is propagated to EACH attempt, in addition to the timeout.  
+    const userSignal = fetchRequestOptions.signal ?? undefined;
+
+    for (let attempt = 0; attempt < maxAttempts; ++attempt) {
         const controller = new AbortController();
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        const onUserAbort = () => controller.abort(userSignal?.reason);
+
+        if (userSignal) {
+            if (userSignal.aborted) onUserAbort();
+            else userSignal.addEventListener('abort', onUserAbort, { once: true });
+        }
 
         if (!keepalive && timeout > 0) {
             timeoutId = setTimeout(() => controller.abort(), timeout);
-            fetchParams.signal = controller.signal;
         }
+        fetchParams.signal = controller.signal;
 
         try {
             const response = await fetch(url, fetchParams);
@@ -451,11 +485,9 @@ export async function safeFetch<K extends HttpResponseType = "json">(
             const isErrror = mapStatusToResponseType(statusCode) === "error"
 
             if (isErrror) {
-                console.warn(`Response status=${statusCode} (attempt ${attempt + 1}/${retryCount})`);
-
                 if (isClientError(statusCode)
                     || (isServerError(statusCode) && !retryOnStatusCode)
-                    || attempt === retryCount - 1) {
+                    || attempt === maxAttempts - 1) {
                     return await parseHttpErrorResponse(response);
                 }
 
@@ -464,29 +496,28 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                 continue;
             }
 
-            console.info(`Successful response (status ${statusCode}) on attempt ${attempt + 1}`);
-
             return await responseTypeHandle(responseType, response) as FetchResponseInterface<ResponseTypeMap[K]>;
 
         } catch (error: any) {
 
             if (timeoutId) clearTimeout(timeoutId);
 
-            const isLastAttempt = attempt === retryCount - 1;
+            const isLastAttempt = attempt === maxAttempts - 1;
 
              if (error instanceof HttpRedirectResponseError) {
                 // Retrying won't help: the server will keep redirecting
                 // (expired session/token, maintenance page, etc.). Surface
                 // it immediately with its full context intact.
-                console.warn(`Unexpected redirect (attempt ${attempt + 1}/${retryCount}): ${error.message}`);
                 throw error;
             }
             
+            if (userSignal?.aborted) {
+                // Cancellation initiated by the caller: no retry.
+                throw new HttpFetchError("Request was cancelled by user", url, { cause: error });
+            }
+
             if (error.name === "AbortError") {
-                console.warn(`Timeout (attempt ${attempt + 1}/${retryCount})`);
-
                 if (isLastAttempt) {
-
                     throw new HttpFetchError(
                         "Request timed out because the server did not respond within the specified time.",
                         url,
@@ -494,13 +525,10 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                     );
                 }
 
-            } else if (error.message.includes("NetworkError") || error.message.includes("Failed to fetch")) {
-
-                console.warn(`Network error: ${error.message} (attempt ${attempt + 1}/${retryCount})`);
-
+            }  else if (isNetworkError(error)) {
                 if (isLastAttempt) {
                     throw new HttpFetchError(
-                        `Network error after ${retryCount} attempts: ${error.message}`,
+                        `Network error after ${maxAttempts} attempts: ${error.message}`,
                         url,
                         { cause: error }
                     );
@@ -512,11 +540,9 @@ export async function safeFetch<K extends HttpResponseType = "json">(
             }
 
             else {
-                console.error(`Unexpected error: ${error.message} (attempt ${attempt + 1}/${retryCount})`);
-
                 if (isLastAttempt) {
                     throw new HttpFetchError(
-                        `Unexpected error after ${retryCount} attempts: ${error.message}`,
+                        `Unexpected error after ${maxAttempts} attempts: ${error.message}`,
                         url,
                         { cause: error }
                     );
@@ -527,9 +553,31 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                 continue;
             }
         }
+        finally {                                             
+            userSignal?.removeEventListener('abort', onUserAbort); //to avoid leaving a listener on a reused signal:
+        }
     }
 
-    throw new HttpFetchError("Unexpected fallthrough in httpFetchHandler", url);
+    throw new HttpFetchError("Unexpected fallthrough in safeFetch", url);
+}
+
+/** Methods that can be re-executed by default: those that can be repeated without risk. */
+const DEFAULT_RETRY_METHODS: HttpMethod[] = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
+
+/** Low-level codes carried by `error.cause` in Node (undici) when the transport fails. */
+const NETWORK_ERROR_CODES = new Set([
+    'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE',
+    'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** Browser messages: Chrome “Failed to fetch”, Firefox “NetworkError…”, Safari “Load failed”, Node “fetch failed”. */
+const NETWORK_ERROR_MESSAGE = /fetch failed|failed to fetch|networkerror|load failed|network request failed/i;
+
+function isNetworkError(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code && NETWORK_ERROR_CODES.has(code)) return true;
+    return error instanceof TypeError && NETWORK_ERROR_MESSAGE.test(error.message);
 }
 
 interface HttpFetchErrorOptions {

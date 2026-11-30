@@ -81,6 +81,6 @@ Several fixes **change observable behavior**: read the migration notes first.
 - `'TRACE'` and `'CONNECT'` from `HttpMethod`: `fetch` throws `TypeError` for both.
 - The `prepare`, `build:types` and `type-check` scripts (duplicates or unused).
 
-## [2.0.0] - 2026-07-26
+## [2.0.0] - 2026-07-26 
 
 Baseline of this changelog. Changes of the 1.x releases (1.0.0 to 1.2.4) are not documented here.

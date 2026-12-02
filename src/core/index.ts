@@ -22,4 +22,4 @@ export {
     FetchErrorTranslator
 } from "./FetchErrorTranslator";
 
-export {DefaultFetchDelegate} from "./DefaultFetchDelegate";
+export { DefaultFetchDelegate, DefaulFetchDelegate } from "./DefaultFetchDelegate";

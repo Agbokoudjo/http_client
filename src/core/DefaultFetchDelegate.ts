@@ -41,3 +41,6 @@ export class DefaultFetchDelegate implements FetchDelegateInterface {
 
     public requestFinished(_request: FetchRequestInterface): void {}
 }
+
+/** @deprecated Misspelled name kept for backward compatibility. Use {@link DefaultFetchDelegate}. */
+export class DefaulFetchDelegate extends DefaultFetchDelegate { }

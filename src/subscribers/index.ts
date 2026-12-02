@@ -17,3 +17,6 @@ export type {
 
 export { DeduplicationSubscriber } from "./DeduplicationSubscriber";
 export type { DeduplicationSubscriberOptions, DeduplicationKeyContext } from "./DeduplicationSubscriber";
+
+export { CircuitBreakerSubscriber } from "./CircuitBreakerSubscriber";
+export type { CircuitState, CircuitBreakerSubscriberOptions } from "./CircuitBreakerSubscriber";

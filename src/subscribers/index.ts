@@ -23,3 +23,8 @@ export type { CircuitState, CircuitBreakerSubscriberOptions } from "./CircuitBre
 
 export { RateLimitSubscriber } from "./RateLimitSubscriber";
 export type { RateLimitSubscriberOptions } from "./RateLimitSubscriber";
+
+export { IdempotencyKeySubscriber } from "./IdempotencyKeySubscriber";
+export type { IdempotencyKeySubscriberOptions } from "./IdempotencyKeySubscriber";
+export { AuthRefreshSubscriber } from "./AuthRefreshSubscriber";
+export type { AuthRefreshSubscriberOptions } from "./AuthRefreshSubscriber";

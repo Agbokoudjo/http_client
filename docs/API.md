@@ -488,7 +488,9 @@ Ready-made event subscribers, **opt-in**: the library never instantiates or regi
 | `CacheSubscriber` | Response cache for `GET` | `storage`, `ttlMs`, `keyGenerator`, `respectCacheControl` |
 | `DeduplicationSubscriber` | Merges identical concurrent `GET` requests into one network call | `methods`, `keyGenerator` |
 | `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | `failureThreshold`, `resetTimeoutMs`, `keyGenerator` |
-| `RateLimitSubscriber` | Keeps outgoing requests under a quota (waits or refuses) | `limit`, `intervalMs`, `maxWaitMs`, `keyGenerator` |
+| `RateLimitSubscriber` | Keeps outgoing requests under a quota (waits or refuses), respects 429 Retry-After | `limit`, `intervalMs`, `maxWaitMs`, `respectRetryAfter`, `keyGenerator` |
+| `IdempotencyKeySubscriber` | Adds an `Idempotency-Key` header, same key on every retry | `methods`, `header`, `generator`, `origins` |
+| `AuthRefreshSubscriber` | Refreshes the token on 401 and replays the request once | `dispatcher`, `refresh`, `statusCodes`, `onRefreshFailed`, `origins` |
 | `MockResponseSubscriber` | Canned responses without network, for tests | routes `{ method, url, response, times }`, `onUnmatched` |
 
 Also exported: `MemoryCacheStorage`, `CacheStorageInterface`, `CacheEntry`, `CircuitOpenError`.

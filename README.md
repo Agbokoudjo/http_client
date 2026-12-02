@@ -47,7 +47,7 @@ The native `fetch()` is a low-level primitive. Using it directly in production a
 - **ESM and CommonJS** — `import` and `require()` are both supported, with matching typings
 - **Redirect-aware parsing** — detects auth/session redirects before they crash your JSON parsing
 - **Retry strategies** — `GenericRetryStrategy` (exponential back-off, jitter, `Retry-After`) or your own `RetryStrategyInterface`
-- **Opt-in subscribers** — `ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `DeduplicationSubscriber`, `CircuitBreakerSubscriber`, `RateLimitSubscriber`, `MockResponseSubscriber` (for tests): ready to use, never registered for you
+- **Opt-in subscribers** — `ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `DeduplicationSubscriber`, `CircuitBreakerSubscriber`, `RateLimitSubscriber`, `IdempotencyKeySubscriber`, `AuthRefreshSubscriber`, `MockResponseSubscriber` (for tests): ready to use, never registered for you
 
 ---
 

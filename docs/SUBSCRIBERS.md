@@ -273,6 +273,8 @@ const [a, b, c] = await Promise.all([
 - **Different users: set `keyGenerator`.** As with the cache, the default key ignores who is asking. If the response depends on the user or language, include it, or a response can be shared between users.
 - `subscriber.pending` gives the number of distinct requests currently in flight.
 
+- **Sub requests are never shared.** A request of type `RequestType.SUB`, such as the replay made by `AuthRefreshSubscriber`, always goes to the network.
+
 ---
 
 ## `RateLimitSubscriber` — stay under an API quota
@@ -313,7 +315,71 @@ How it behaves:
 - **Retries are not counted.** The limit counts requests, not the retry attempts of one request.
 - **Circuit breaker.** Registered before `CircuitBreakerSubscriber` (priority 6 against 5): a refused call never counts as a server failure.
 - **Several hosts.** Each origin has its own budget. Use `keyGenerator: (url) => ...` for another grouping, for example one budget per API key.
-- `limiter.reset()` gives the budget back (all keys, or `reset(key)` for one).
+- **Server 429.** When the server answers `429` with a `Retry-After` header (seconds or an HTTP date), the budget of that host is paused until then: later calls wait, or are refused with `RateLimitError` if the pause is longer than `maxWaitMs`. Turn it off with `respectRetryAfter: false`. The 429 answers that your `retryStrategy` retries inside one request are handled by that strategy.
+- `limiter.reset()` gives the budget back and lifts a pause (all keys, or `reset(key)` for one).
+
+---
+
+## `IdempotencyKeySubscriber` — replay a POST without doing it twice
+
+Adds an `Idempotency-Key` header to `POST` and `PATCH` requests. A server that supports the header (Stripe style) recognises a replay of the same key and does not run the action twice. This is what makes it safe to retry a `POST`.
+
+```typescript
+import { IdempotencyKeySubscriber } from '@wlindabla/http_client';
+
+dispatcher.addSubscriber(new IdempotencyKeySubscriber());
+
+await new FetchRequest(undefined, dispatcher, {
+  url: 'https://api.example.com/orders',
+  methodSend: 'POST',
+  data: { item: 42 },
+  retryCount: 3,
+  retryMethods: ['POST'],          // opt in: retries are now safe, the key is the same each time
+}).handle();
+```
+
+- **One key per request.** The key is created once, before the retry loop: every attempt of the same request carries the **same** key. Two separate requests get two different keys.
+- **Your own key wins.** A header already on the request is kept: `headers: { 'Idempotency-Key': orderId }`.
+- Options: `methods` (default `['POST', 'PATCH']`), `header` (default `Idempotency-Key`), `generator` (default `crypto.randomUUID()`), `origins` (default: every origin), `priority`.
+
+---
+
+## `AuthRefreshSubscriber` — refresh an expired token and replay the request
+
+When the server answers `401`, the subscriber calls your `refresh()` function, then replays the request **once** through the same dispatcher, and the replayed response replaces the 401 for the caller.
+
+```typescript
+import { NodeEventDispatcher } from '@wlindabla/event_dispatcher/node';
+import { AuthSubscriber, AuthRefreshSubscriber } from '@wlindabla/http_client';
+
+const dispatcher = new NodeEventDispatcher();
+dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.accessToken }));
+dispatcher.addSubscriber(new AuthRefreshSubscriber({
+  dispatcher,                                   // the replay goes through this same dispatcher
+  refresh: async () => {
+    const { accessToken } = await api.post('/token/refresh', { refreshToken: store.refreshToken });
+    store.accessToken = accessToken;            // AuthSubscriber reads the new token from the store
+  },
+  onRefreshFailed: () => router.navigate('/login'),
+}));
+```
+
+If `refresh()` **returns** the new token, the subscriber puts it on the replayed request itself, so you do not need `AuthSubscriber`:
+
+```typescript
+new AuthRefreshSubscriber({ dispatcher, refresh: async () => (await api.refresh()).accessToken });
+```
+
+How it behaves:
+
+- **One refresh at a time.** Ten requests that receive a 401 together share a single `refresh()` call. A request that started before the refresh finished is replayed with the new token, without a second refresh.
+- **No loop.** A replayed request is never replayed again: a server that keeps answering 401 gets exactly one replay, and the caller receives that second 401.
+- **Refresh failure.** If `refresh()` throws, `onRefreshFailed(error)` is called and the caller receives the original 401 response. Nothing is replayed.
+- **The replay passes through every subscriber** (scoping, auth, quota, circuit, logger, idempotency). A `POST` is replayed with its body and **the same** `Idempotency-Key`. A replayed request has `RequestType.SUB`.
+- **Cache.** The cache sees the replayed response, never the 401.
+- **Deduplication.** `DeduplicationSubscriber` ignores sub requests, so a replayed `GET` never waits for the original one.
+- **Body.** The body is sent again: a one-shot stream body cannot be replayed.
+- Options: `statusCodes` (default `[401]`), `header` (default `Authorization`, removed from the replay), `scheme` (default `Bearer`), `origins`, `delegate`, `priority`.
 
 ---
 
@@ -345,8 +411,10 @@ Higher runs first.
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
 | `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
 | `DeduplicationSubscriber` | `REQUEST` / `TERMINATE` | 8 / 100 |
-| `RateLimitSubscriber` | `REQUEST` | 6 |
+| `RateLimitSubscriber` | `REQUEST` (+ `RESPONSE` for 429) | 6 |
 | `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
 | `MockResponseSubscriber` | `REQUEST` | 0 (after all the others, so they see the request first) |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |
+| `IdempotencyKeySubscriber` | `BEFORE_SEND` | 40 |
+| `AuthRefreshSubscriber` | `REQUEST` / `RESPONSE` | 1000 / −5 (after the circuit breaker, before the cache) |
 | `LoggerSubscriber` | `BEFORE_SEND`, `TERMINATE` | −1000 (last: logs the final URL) |

@@ -126,6 +126,7 @@ export interface RetryStrategyInterface {
     getDelay(context: RetryContext): number;
 }
 
+
 export type HttpResponseTypeCase = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'stream' | 'formData';
 
 /**

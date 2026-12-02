@@ -10,7 +10,10 @@
  * For more information, please feel free to contact the author.
  */
 
-import { FetchBodyData, FetchRequestOptions } from "../types";
+import { 
+    FetchBodyData, 
+    FetchRequestOptions ,
+ } from "../types";
 
 export interface FetchRequestInterface {
     readonly url: string | URL;
@@ -84,8 +87,6 @@ export interface DelegateResponseInterface {
     requestPreventedHandlingResponse(request: FetchRequestInterface, fetchResponse: FetchResponseInterface): void;
 }
 
-export interface FetchDelegateInterface extends DelegateResponseInterface, DelegateRequestInterface {
-
-}
+export interface FetchDelegateInterface extends DelegateResponseInterface, DelegateRequestInterface {}
 
 

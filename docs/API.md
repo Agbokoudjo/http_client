@@ -301,6 +301,20 @@ class CircuitOpenError extends HttpFetchError {
 
 ---
 
+## `RateLimitError`
+
+Thrown (through the `ERROR` phase) by `RateLimitSubscriber` when the budget is used up and the wait would exceed `maxWaitMs`. Nothing was sent. It extends `HttpFetchError`, so existing `catch` blocks keep working.
+
+```typescript
+class RateLimitError extends HttpFetchError {
+  readonly name: string;          // "RateLimitError"
+  readonly rateLimitKey: string;  // the budget that is used up (default: the host origin)
+  readonly retryAfterMs: number;  // time before a slot is free
+}
+```
+
+---
+
 ## `BadResponseHttp`
 
 Thrown when a value that is not a valid `FetchResponseInterface` is encountered. Useful when building subscriber classes that rely on `FetchRequest.handle()` returning a proper response object.
@@ -474,6 +488,7 @@ Ready-made event subscribers, **opt-in**: the library never instantiates or regi
 | `CacheSubscriber` | Response cache for `GET` | `storage`, `ttlMs`, `keyGenerator`, `respectCacheControl` |
 | `DeduplicationSubscriber` | Merges identical concurrent `GET` requests into one network call | `methods`, `keyGenerator` |
 | `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | `failureThreshold`, `resetTimeoutMs`, `keyGenerator` |
+| `RateLimitSubscriber` | Keeps outgoing requests under a quota (waits or refuses) | `limit`, `intervalMs`, `maxWaitMs`, `keyGenerator` |
 | `MockResponseSubscriber` | Canned responses without network, for tests | routes `{ method, url, response, times }`, `onUnmatched` |
 
 Also exported: `MemoryCacheStorage`, `CacheStorageInterface`, `CacheEntry`, `CircuitOpenError`.

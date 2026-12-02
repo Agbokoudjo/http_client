@@ -275,6 +275,48 @@ const [a, b, c] = await Promise.all([
 
 ---
 
+## `RateLimitSubscriber` — stay under an API quota
+
+Limits how many requests leave your app per time window (sliding window, one budget per host). When the budget is used up, the request **waits** for the next free slot, or is **refused** with `RateLimitError` if that wait would be too long. Both behaviours come from one option, `maxWaitMs`.
+
+```typescript
+import { RateLimitSubscriber, RateLimitError } from '@wlindabla/http_client';
+
+dispatcher.addSubscriber(new RateLimitSubscriber({
+  limit: 5,            // 5 requests ...
+  intervalMs: 1000,    // ... per second
+  maxWaitMs: 2000,     // wait up to 2 s for a slot, refuse beyond that
+  onThrottle: (key, delayMs) => console.warn(`${key}: waiting ${delayMs} ms`),
+}));
+
+try {
+  await new FetchRequest(undefined, dispatcher, { url: 'https://api.example.com/search' }).handle();
+} catch (error) {
+  if (error instanceof RateLimitError) {
+    // nothing was sent; error.retryAfterMs tells when a slot is free
+  }
+}
+```
+
+| `maxWaitMs` | Behaviour |
+|---|---|
+| `0` | Never wait: refuse at once when the budget is used up |
+| `30000` (default) | Wait when the delay is 30 s or less, otherwise refuse |
+| `Infinity` | Always wait, never refuse |
+
+How it behaves:
+
+- **Arrival order.** Waiting requests leave in the order they were made.
+- **A refusal costs nothing.** A refused request reserves no slot.
+- **Cancellation.** `request.cancel()` or an aborted `signal` ends the wait at once; nothing is sent.
+- **Cache hits, shared calls and mock responses.** Placed after `CacheSubscriber` and `DeduplicationSubscriber`: a response served from the cache, or shared with an identical in-flight request, does not use the budget.
+- **Retries are not counted.** The limit counts requests, not the retry attempts of one request.
+- **Circuit breaker.** Registered before `CircuitBreakerSubscriber` (priority 6 against 5): a refused call never counts as a server failure.
+- **Several hosts.** Each origin has its own budget. Use `keyGenerator: (url) => ...` for another grouping, for example one budget per API key.
+- `limiter.reset()` gives the budget back (all keys, or `reset(key)` for one).
+
+---
+
 ## Writing your own
 
 ```typescript
@@ -303,6 +345,7 @@ Higher runs first.
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
 | `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
 | `DeduplicationSubscriber` | `REQUEST` / `TERMINATE` | 8 / 100 |
+| `RateLimitSubscriber` | `REQUEST` | 6 |
 | `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
 | `MockResponseSubscriber` | `REQUEST` | 0 (after all the others, so they see the request first) |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |

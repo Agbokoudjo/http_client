@@ -188,6 +188,60 @@ try {
 
 ---
 
+## `MockResponseSubscriber` — canned responses for your tests
+
+Equivalent of Symfony's `MockHttpClient`: it answers requests with responses you prepared, **without any network call**. Use it to test the code of *your* application that uses the library.
+
+```typescript
+import { MockResponseSubscriber, FetchRequest } from '@wlindabla/http_client';
+
+const mock = new MockResponseSubscriber([
+  { method: 'GET',  url: 'https://api.test/users', response: { body: [{ id: 1, name: 'Alice' }] } },
+  { method: 'POST', url: /\/users$/,               response: { status: 422, body: { error: 'invalid' } } },
+]);
+dispatcher.addSubscriber(mock);
+
+const res = await new FetchRequest(undefined, dispatcher, { url: 'https://api.test/users' }).handle();
+res.data;        // [{ id: 1, name: 'Alice' }]
+mock.getCalls(); // [{ method: 'GET', url: 'https://api.test/users', headers, data }]
+```
+
+A route is `{ method?, url, response, times? }`:
+
+| Field | Description |
+|---|---|
+| `method` | Method to match (case-insensitive). Default: any |
+| `url` | Exact full URL, a `RegExp`, or a predicate `(url) => boolean` |
+| `response` | A `MockResponse`, a function `(call) => MockResponse`, or an `Error` |
+| `times` | How many times the route answers before it is exhausted. Default: unlimited |
+
+`MockResponse` is `{ status?, body?, headers?, delayMs? }`. `status` defaults to 200. An object `body` is sent as JSON, a string as text. `delayMs` simulates latency.
+
+```typescript
+// Answer depending on the request
+{ url: /echo/, response: ({ method, data, headers }) => ({ body: { method, data } }) }
+
+// Simulate a network failure: the request is rejected with this error
+{ url: 'https://api.test/down', response: new HttpFetchError('network down', 'https://api.test/down') }
+
+// A sequence: 503 once, then 200
+{ url: 'https://api.test/x', times: 1, response: { status: 503 } },
+{ url: 'https://api.test/x',            response: { body: { ok: true } } },
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `onUnmatched` | `'error' \| 'passthrough'` | `'error'` | A request matching no route is rejected, so a forgotten mock never reaches the network. `'passthrough'` lets it go out |
+| `priority` | `number` | `0` | `REQUEST` priority |
+
+Helpers: `getCalls()` (every request seen, in order), `getUnusedRoutes()` (mocks the test never triggered), `reset()`, `addRoute(route)`.
+
+- The real pipeline still runs around the mock: `RESPONSE` and `TERMINATE` are dispatched, and subscribers with a higher priority (scoping, cache, circuit breaker) see the request first, so you can test them together with the mock.
+- The mock replaces the fetch itself: `retryCount` and `retryStrategy` do not apply. To test your retry settings, use a real local server.
+- **Register it only in tests.** Nothing prevents you from adding it in production code, but then your requests never leave.
+
+---
+
 ## Writing your own
 
 ```typescript
@@ -216,5 +270,6 @@ Higher runs first.
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
 | `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
 | `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
+| `MockResponseSubscriber` | `REQUEST` | 0 (after all the others, so they see the request first) |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |
 | `LoggerSubscriber` | `BEFORE_SEND`, `TERMINATE` | −1000 (last: logs the final URL) |

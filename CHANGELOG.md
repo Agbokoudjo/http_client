@@ -29,7 +29,7 @@ Several fixes **change observable behavior**, which is why this is a major versi
 - `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
 - `onRetry` option: callback called before each new attempt (attempt, reason, delay).
 - `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
-- Opt-in ready-made subscribers, never instantiated by the library: `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list), `LoggerSubscriber`, `CacheSubscriber` (GET cache, TTL, `Cache-Control`, invalidation on writes, pluggable `CacheStorageInterface`, `MemoryCacheStorage`), `CircuitBreakerSubscriber` (per-host circuit with closed/open/half-open states, `CircuitOpenError`). See `docs/SUBSCRIBERS.md`.
+- Opt-in ready-made subscribers, never instantiated by the library:  `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list),  `LoggerSubscriber`, `CacheSubscriber` (GET cache, TTL, `Cache-Control`, invalidation on writes, pluggable `CacheStorageInterface`, `MemoryCacheStorage`), `CircuitBreakerSubscriber` (per-host circuit with closed/open/half-open states, `CircuitOpenError`), `MockResponseSubscriber` (canned responses without network, to test code that uses the library). See `docs/SUBSCRIBERS.md`.
 
 - `DefaultFetchDelegate`: silent no-op delegate, now exported from the package entry point.
 - `EventEmitterLike`: small structural type replacing the `node:events` import in `EventTargetRequest.instance`.
@@ -48,7 +48,7 @@ Several fixes **change observable behavior**, which is why this is a major versi
   - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
   - `cancel()` could raise an `unhandledRejection` when no `REQUEST` listener had called `preventDefault()`.
 - **Events**
-  - `async` listeners were not awaited and their errors were swallowed (see breaking changes).
+  - `async` listeners were not awaited and their errors were swallowed see breaking changes.
   - Errors thrown in a `REQUEST` listener now go through `ERROR` and `TERMINATE` like every other phase.
   - `TerminateEvent#getResponse()` returned `undefined` instead of `null` when there was no response.
   - `FetchRequest#url`, `FetchRequest#method` and the `headers` setter threw because they read an options object that had no getter. Any listener calling `event.getRequest().url` failed silently.
@@ -57,6 +57,8 @@ Several fixes **change observable behavior**, which is why this is a major versi
   - `event.setUrl()` had no effect: the request was still sent to the original URL.
   - Adding any header with `mergeFetchOptions({ headers })` dropped the default headers, so a `POST` with `data` was sent as `text/plain` instead of `application/json`. Listeners now start from the headers that will really be sent.
   - `mergeFetchOptions` lost headers given as a `Headers` instance or as tuples.
+- **Responses**
+  - An empty `200` body with a JSON content type but no `Content-Length` (chunked transfer, proxies) made `safeFetch` fail with `Unexpected end of JSON input`. It now returns an empty `data`, like the `Content-Length: 0` and `204` cases. A non-empty invalid JSON body still fails.
 - **Packaging**
   - `RequestType` and `EventTargetType` were not exported at runtime from the main entry (`export type *` hid them).
   - The CommonJS build was unusable: `"type": "module"` made Node read the CJS `.js` files as ESM.

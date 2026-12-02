@@ -37,16 +37,17 @@ The native `fetch()` is a low-level primitive. Using it directly in production a
 `@wlindabla/http_client` solves all of the above with a clean, Symfony-inspired architecture:
 
 - **5-phase lifecycle events** — `REQUEST → BEFORE_SEND → RESPONSE → ERROR → TERMINATE`
-- **Automatic retry** with configurable count and exponential back-off
-- **Configurable timeout** with `AbortController` under the hood
 - **Automatic retry** with configurable attempts and back-off (idempotent methods only by default)
+- **Configurable timeout** with `AbortController` under the hood
+- **Automatic response parsing** based on `Content-Type` or explicit `responseType`
 - **Structured error objects** — `BadResponseHttp`, `HttpFetchError` — with full context
 - **Multi-language error translation** — English, French, Spanish, German, extensible
 - **FetchDelegate pattern** — cleanly separate request lifecycle side-effects from business logic
 - **Browser & Node.js compatible** — works everywhere the Fetch API is available
 - **ESM and CommonJS** — `import` and `require()` are both supported, with matching typings
 - **Redirect-aware parsing** — detects auth/session redirects before they crash your JSON parsing
-- **Retry strategies & subscribers** — `GenericRetryStrategy` (back-off, jitter, `Retry-After`) and opt-in subscribers (`ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `CircuitBreakerSubscriber`), see [docs/SUBSCRIBERS.md](./docs/SUBSCRIBERS.md)
+- **Retry strategies** — `GenericRetryStrategy` (exponential back-off, jitter, `Retry-After`) or your own `RetryStrategyInterface`
+- **Opt-in subscribers** — `ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `CircuitBreakerSubscriber`, `MockResponseSubscriber` (for tests): ready to use, never registered for you
 
 ---
 
@@ -62,6 +63,9 @@ The documentation is split across several focused files:
 | **[docs/EVENTS.md](./docs/EVENTS.md)** | Event system reference — all events with full examples |
 | **[docs/EXAMPLES.md](./docs/EXAMPLES.md)** | Integration examples: Vanilla JS, React, Angular, Vue, Node.js, PHP, Python |
 | **[docs/ERROR_HANDLING.md](./docs/ERROR_HANDLING.md)** | Error handling guide — BadResponseHttp, HttpFetchError, FetchErrorTranslator |
+| **[docs/safeFetch.md](./docs/safeFetch.md)** | `safeFetch` in depth — options, retry, timeout, retry strategies |
+| **[docs/SUBSCRIBERS.md](./docs/SUBSCRIBERS.md)** | Ready-made opt-in subscribers: scoping, auth, logger, cache, circuit breaker, mock responses |
+| **[CHANGELOG.md](./CHANGELOG.md)** | Release notes and migration guide |
 
 ---
 
@@ -100,14 +104,15 @@ const response = await safeFetch({
   methodSend: 'GET',
   responseType: 'json',
   timeout: 10000,   // 10 seconds
-  retryCount: 3,    // max 3 attempts, including the first one
+  retryCount: 3,     // max 3 attempts, including the first one
 });
 
 if (response.succeeded) {
   console.log(response.data); // parsed JSON
 }
-**[see the documentation of the function safeFetch](./docs/safeFetch.md)** 
 ```
+
+**[See the documentation of the function safeFetch](./docs/safeFetch.md)**
 
 ### Full power — `FetchRequest` with events
 
@@ -159,6 +164,36 @@ if (response.succeeded) {
   console.log('Created user:', response.data);
 }
 ```
+
+### Opt-in subscribers and retry strategy
+
+The library ships ready-made subscribers, but **never registers them for you**: you add the ones you want.
+
+```typescript
+import {
+  FetchRequest,
+  ScopingSubscriber,
+  AuthSubscriber,
+  CacheSubscriber,
+  CircuitBreakerSubscriber,
+  GenericRetryStrategy,
+} from '@wlindabla/http_client';
+import { NodeEventDispatcher } from '@wlindabla/event_dispatcher/node'; // or the browser dispatcher
+
+const dispatcher = new NodeEventDispatcher();
+dispatcher.addSubscriber(new ScopingSubscriber({ baseUri: 'https://api.example.com/v1/' }));
+dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.token, origins: ['https://api.example.com'] }));
+dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }));
+dispatcher.addSubscriber(new CircuitBreakerSubscriber({ failureThreshold: 5 }));
+
+const response = await new FetchRequest(undefined, dispatcher, {
+  url: 'users',                       // resolved against the base URI
+  retryCount: 4,
+  retryStrategy: new GenericRetryStrategy({ delayMs: 500, maxDelayMs: 10_000 }),
+}).handle();
+```
+
+Details: [docs/SUBSCRIBERS.md](./docs/SUBSCRIBERS.md) and [docs/safeFetch.md](./docs/safeFetch.md#custom-retry-strategy-retrystrategy-onretry).
 
 ---
 
@@ -272,7 +307,7 @@ response.originalResponse // Response — the raw native fetch Response
 
 ```typescript
 // HTTP methods
-type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'TRACE' | 'CONNECT' | 'PURGE' | 'QUERY';
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'PURGE' | 'QUERY';
 
 // Response parsing modes
 type HttpResponseType = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'formData' | 'stream';
@@ -283,10 +318,12 @@ interface FetchRequestOptions {
   methodSend?: HttpMethod;
   data?: unknown;
   timeout?: number;        // ms, default 45000
-  retryCount?: number;     // max attempts incl. the first one, default 3 (0 or 1 = single attempt)
+  retryCount?: number;     // max attempts incl. the first one, default 3
   responseType?: HttpResponseType; // default 'json'
   retryOnStatusCode?: boolean;
-  retryMethods?: HttpMethod[];  // default: GET, HEAD, OPTIONS, PUT, DELETE (add 'POST'/'PATCH' to opt in)
+  retryMethods?: HttpMethod[];     // default GET, HEAD, OPTIONS, PUT, DELETE
+  retryStrategy?: RetryStrategyInterface; // replaces the built-in retry rules
+  onRetry?: (context: RetryContext & { delay: number }) => void | Promise<void>;
   requestType?: RequestType;
   eventTarget?: EventTargetRequest;
   customOptions?: Record<string, any>;

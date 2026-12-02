@@ -9,3 +9,8 @@ export { CacheSubscriber, MemoryCacheStorage } from "./CacheSubscriber";
 export type {
     CacheSubscriberOptions, CacheStorageInterface, CacheEntry, CacheKeyContext
 } from "./CacheSubscriber";
+
+export { MockResponseSubscriber } from "./MockResponseSubscriber";
+export type {
+    MockResponse, MockCall, MockResponder, MockRoute, MockResponseSubscriberOptions
+} from "./MockResponseSubscriber";

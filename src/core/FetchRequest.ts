@@ -84,7 +84,7 @@ export class FetchRequest implements FetchRequestInterface {
 
         this.fetchDelegate.prepareRequest(this);
 
-        let fetchResponse: FetchResponseInterface;
+        let fetchResponse: FetchResponseInterface|undefined;
         let error: Error | null = null;
 
         try {
@@ -131,7 +131,7 @@ export class FetchRequest implements FetchRequestInterface {
             return fetchResponse!;
 
         } finally {
-            this.dispatchTerminateEvent(fetchResponse!, error);  // Phase 5: TERMINATE - Always called
+            await this.dispatchTerminateEvent(fetchResponse ?? null, error);  // Phase 5: TERMINATE - Always called
             this.fetchDelegate.requestFinished(this);
         }
     }
@@ -155,7 +155,7 @@ export class FetchRequest implements FetchRequestInterface {
     get method(): HttpMethod {
         return this._fetchRequestOptions.methodSend ?? "GET"   
     }
-    
+
     get url(): string | URL { return this._fetchRequestOptions.url; }  
 
     /**

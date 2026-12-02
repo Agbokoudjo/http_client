@@ -3,14 +3,14 @@
 All notable changes to `@wlindabla/http_client` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.1.0] - Unreleased
+## [3.0.0] - Unreleased
 
-This release fixes a series of defects found by a systematic review and now covered by regression tests.
-Several fixes **change observable behavior**: read the migration notes first.
+This release fixes a series of defects found by a systematic review, now covered by regression tests, and adds retry strategies and opt-in subscribers.
+Several fixes **change observable behavior**, which is why this is a major version: read the breaking changes first.
 
-### Migration notes
+### Breaking changes and migration
 
-| What you may rely on | Before (2.0.0) | Now (2.1.0) | To get the old behavior |
+| What you may rely on | Before (2.x) | Now (3.0.0) | To get the old behavior |
 |---|---|---|---|
 | `retryCount: 0` or `1` | Silently raised to **3** attempts | Exactly **1** attempt | `retryCount: 3` |
 | Retrying `POST` / `PATCH` (5xx, timeout, network error) | Replayed up to `retryCount` times | **Single attempt** (replaying may duplicate side effects) | `retryMethods: ['GET', 'POST', …]` |
@@ -48,7 +48,7 @@ Several fixes **change observable behavior**: read the migration notes first.
   - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
   - `cancel()` could raise an `unhandledRejection` when no `REQUEST` listener had called `preventDefault()`.
 - **Events**
-  - `async` listeners were not awaited and their errors were swallowed (see migration notes).
+  - `async` listeners were not awaited and their errors were swallowed (see breaking changes).
   - Errors thrown in a `REQUEST` listener now go through `ERROR` and `TERMINATE` like every other phase.
   - `TerminateEvent#getResponse()` returned `undefined` instead of `null` when there was no response.
   - `FetchRequest#url`, `FetchRequest#method` and the `headers` setter threw because they read an options object that had no getter. Any listener calling `event.getRequest().url` failed silently.

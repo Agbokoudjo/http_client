@@ -224,7 +224,12 @@ export async function responseTypeHandle<K extends HttpResponseType="json">(
 
     switch (responseType) {
         case "json":
-            return new HttpResponse(response, await response.json()) as HttpResponse<ResponseTypeMap[K]>;
+        {
+            // An empty body without Content-Length (chunked, proxies) is not an error:
+            // same result as the Content-Length: 0 case above.
+            const raw = await response.text();
+            return new HttpResponse(response, raw === '' ? '' : JSON.parse(raw)) as HttpResponse<ResponseTypeMap[K]>;
+        }
 
         case "text":
             return new HttpResponse(response, await response.text()) as HttpResponse<ResponseTypeMap[K]>;

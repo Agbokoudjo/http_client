@@ -96,8 +96,7 @@ dispatcher.addListener(HttpClientEvents.BEFORE_SEND, async (event: FetchBeforeSe
 });
 ```
 
-> Before 2.1.0 listeners were dispatched synchronously: a promise returned by a listener was not awaited and its errors were only logged.
-
+> Before 3.0.0 listeners were dispatched synchronously: a promise returned by a listener was not awaited and its errors were only logged.
 ---
 
 ## `FetchRequestEvent` — Phase 1: REQUEST

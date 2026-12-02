@@ -47,9 +47,10 @@ A standalone async function for making HTTP requests **without lifecycle events*
 | `data` | `FetchBodyData` | `null` | Request body (auto-serialized to JSON unless FormData) |
 | `headers` | `HeadersInit` | See below | Request headers |
 | `timeout` | `number` | `45000` | Timeout in milliseconds (0 = no timeout) |
-| `retryCount` | `number` | `3` | Max retry attempts |
+| `retryCount` | `number` | `3` | Max attempts, **including the first one** (`0` or `1` = a single attempt) |
 | `responseType` | `HttpResponseType` | `"json"` | Expected response format |
 | `retryOnStatusCode` | `boolean` | `false` | Retry on 5xx status codes |
+| `retryMethods` | `HttpMethod[]` | `["GET","HEAD","OPTIONS","PUT","DELETE"]` | Methods that may be retried. `POST` and `PATCH` are never retried unless listed here |
 | `keepalive` | `boolean` | `false` | Enable keepalive (forces retryCount=1, timeout=0) |
 
 **Default headers:**
@@ -106,12 +107,15 @@ const reader = (res.data as ReadableStream).getReader();
 
 | Scenario | Behavior |
 |---|---|
-| `AbortError` (timeout) | Retries up to `retryCount`, then throws `HttpFetchError` |
-| Network error (`Failed to fetch`) | Retries with 1s × attempt delay, then throws `HttpFetchError` |
+| `AbortError` (timeout) | Retries up to `retryCount` attempts, then throws `HttpFetchError` |
+| Network error (`Failed to fetch`, Node `fetch failed` / `ECONNREFUSED`…) | Retries with 1s × attempt delay, then throws `HttpFetchError` |
 | 4xx client error | Never retried — returns error response immediately |
 | 5xx server error + `retryOnStatusCode: false` | Returns error response immediately |
 | 5xx server error + `retryOnStatusCode: true` | Retries with 500ms × attempt delay |
 | Unexpected error | Retries with 500ms × attempt delay |
+| Method not in `retryMethods` (e.g. `POST`) | Single attempt, never retried |
+| Cancellation (`cancel()` or your own `signal`) | Aborts the in-flight request at once, never retried, throws `HttpFetchError("Request was cancelled by user")` |
+
 
 **[see the documentation of the function safeFetch](./docs/safeFetch.md)** 
 ---

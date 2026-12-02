@@ -134,9 +134,10 @@ export async function safeFetch<T = unknown>({
 | `data` | `T` | `null` | ❌ No | Request body data (automatically stringified for JSON objects) |
 | `optionsheaders` | `HeadersInit` | See below | ❌ No | Custom HTTP headers for the request |
 | `timeout` | `number` | `45000` | ❌ No | Request timeout in milliseconds (0 = no timeout) |
-| `retryCount` | `number` | `3` | ❌ No | Number of retry attempts on failure |
+| `retryCount` | `number` | `3` | ❌ No | Maximum number of attempts, **including the first one** (`0` or `1` = a single attempt) |
 | `responseType` | `HttpResponseType` | `'json'` | ❌ No | Response format: `'json' | 'text' | 'blob' | 'arrayBuffer' | 'formData' | 'stream'` |
-| `retryOnStatusCode` | `boolean` | `false` | ❌ No | Whether to retry on error HTTP status codes (4xx, 5xx) |
+| `retryOnStatusCode` | `boolean` | `false` | ❌ No | Whether to retry on 5xx status codes (4xx are never retried) |
+| `retryMethods` | `HttpMethod[]` | `['GET','HEAD','OPTIONS','PUT','DELETE']` | ❌ No | Methods allowed to be retried. `POST`/`PATCH` get a single attempt unless listed |
 | `keepalive` | `boolean` | `false` | ❌ No | Maintain connection after request completes |
 
 #### Default Headers
@@ -206,6 +207,7 @@ interface FetchRequestOptions<T = unknown> {
   retryCount?: number;
   responseType?: HttpResponseType;
   retryOnStatusCode?: boolean;
+  retryMethods?: HttpMethod[];
   keepalive?: boolean;
 }
 ```
@@ -264,10 +266,10 @@ The function automatically detects and categorizes errors:
 | Error Type | Trigger | Behavior |
 |------------|---------|----------|
 | **Timeout** | Request exceeds timeout duration | Aborts request, logs warning, retries if attempts remain |
-| **Network Error** | Connection failure, DNS resolution failure | Logs error, retries with exponential backoff |
-| **Abort Error** | Request cancelled by AbortController | Treated as timeout, triggers retry or throws |
-| **HTTP Error Status** | 4xx or 5xx response codes | Detected and returned (retry only if `retryOnStatusCode` enabled) |
-| **Unexpected Error** | Any other exception | Logged, retried, or thrown on final attempt |
+| **Network Error** | Connection failure, DNS resolution failure | Retries with a linear back-off (1 s × attempt), retryable methods only |
+| **Abort Error** | Per-attempt timeout elapsed | Retried, then `HttpFetchError` ("timed out"). A cancellation by your own `signal` is **not** retried ("Request was cancelled by user") |
+| **HTTP Error Status** | 4xx or 5xx response codes | Detected and returned (5xx retried only if `retryOnStatusCode` is enabled; 4xx never) |
+| **Unexpected Error** | Any other exception | Retried, or thrown on the final attempt |
 
 #### Response Status Classification
 
@@ -439,7 +441,7 @@ try {
 try {
   const response = await safeFetch({
     url: 'https://api.example.com/users',
-    retryOnStatusCode: true,  // Retry on 4xx/5xx
+    retryOnStatusCode: true,  // Retry on 5xx
     responseType: 'json'
   });
   
@@ -573,7 +575,8 @@ The function follows a strict internal sequence:
 
 - Validates and prepares all configuration options
 - Sets default values for missing parameters
-- If `retryCount < 2`, automatically sets to 3 (safety mechanism)
+- `retryCount` is clamped to at least 1 (`0` or `1` = a single attempt); a non-finite value falls back to 3
+- The effective number of attempts (`maxAttempts`) is 1 when the method is not in `retryMethods`
 
 #### 2. FormData Detection
 
@@ -609,10 +612,10 @@ if (data && ["POST", "PUT", "PATCH"].includes(methodSend)) {
 
 #### 5. Retry Loop Execution
 
-The function enters a `for` loop executing up to `retryCount` times:
+The function enters a `for` loop executing up to `maxAttempts` times (`retryCount`, or 1 for a method that is not retryable):
 
 ```typescript
-for (let attempt = 0; attempt < retryCount; ++attempt) {
+for (let attempt = 0; attempt < maxAttempts; ++attempt) {
   // Setup: Create AbortController for this attempt
   // Execute: fetch(url, params)
   // Evaluate: Check response status
@@ -630,14 +633,14 @@ The function retries when:
 
 | Condition | Retry Delay | Max Attempts |
 |-----------|-------------|--------------|
-| Network error | `1000 * (attempt + 1)` ms | `retryCount` |
-| Timeout (AbortError) | None (immediate) | `retryCount` |
+| Network error | `1000 * (attempt + 1)` ms | `retryCount` (retryable methods) |
+| Timeout (AbortError) | None (immediate) | `retryCount` (retryable methods) |
 | 5xx server error | `500 * (attempt + 1)` ms | Only if `retryOnStatusCode: true` |
-| 4xx client error | None (returns immediately) | Only if `retryOnStatusCode: true` |
+| 4xx client error | None (returns immediately) | Never retried |
 
-#### Exponential Backoff
+#### Back-off
 
-Retry delays increase exponentially to avoid overwhelming the server:
+Retry delays increase **linearly** (`base × attempt`) to avoid overwhelming the server:
 
 ```
 Attempt 1: Fail immediately or wait 500ms
@@ -650,10 +653,12 @@ Attempt 4: Wait 2000ms (2 seconds)
 
 The function **does NOT retry** when:
 
-1. `retryCount = 1` (but internally sets to 3, overriding this)
-2. Response is 4xx (client error) unless `retryOnStatusCode: true`
+1. `retryCount` is `0` or `1` (a single attempt)
+2. Response is 4xx (client error)
 3. `keepalive: true` is set (forces `retryCount: 1`)
-4. It's the final attempt (throws or returns error)
+4. The method is not in `retryMethods` (e.g. `POST`, `PATCH`)
+5. The request was cancelled (`signal` aborted or `FetchRequest.cancel()`)
+6. It's the final attempt (throws or returns error)
 
 ---
 

@@ -29,7 +29,8 @@ Several fixes **change observable behavior**: read the migration notes first.
 - `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
 - `onRetry` option: callback called before each new attempt (attempt, reason, delay).
 - `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
-- Opt-in ready-made subscribers, never instantiated by the library: `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list), `LoggerSubscriber`. See `docs/SUBSCRIBERS.md`.
+- Opt-in ready-made subscribers, never instantiated by the library: `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list), `LoggerSubscriber`, `CacheSubscriber` (GET cache, TTL, `Cache-Control`, invalidation on writes, pluggable `CacheStorageInterface`, `MemoryCacheStorage`). See `docs/SUBSCRIBERS.md`.
+
 - `DefaultFetchDelegate`: silent no-op delegate, now exported from the package entry point.
 - `EventEmitterLike`: small structural type replacing the `node:events` import in `EventTargetRequest.instance`.
 - Regression test suite (`tests/regression`), a `mock-fetch` test helper, and package hygiene tests.

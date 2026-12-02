@@ -8,7 +8,7 @@
 
 ```typescript
 import { NodeEventDispatcher } from '@wlindabla/event_dispatcher/node'; // or the browser entry
-import { FetchRequest, ScopingSubscriber, AuthSubscriber, LoggerSubscriber } from '@wlindabla/http_client';
+import { FetchRequest, ScopingSubscriber, AuthSubscriber, LoggerSubscriber, CacheSubscriber } from '@wlindabla/http_client';
 
 const dispatcher = new NodeEventDispatcher();
 dispatcher.addSubscriber(new ScopingSubscriber({ baseUri: 'https://api.example.com/v1/' }));
@@ -84,6 +84,61 @@ Any object with `info(message, context?)` and `error(message, context?)` works (
 
 ---
 
+## `CacheSubscriber` — response cache
+
+A cache hit short-circuits the request: no network call, `RESPONSE` and `TERMINATE` still fire.
+
+```typescript
+import { CacheSubscriber } from '@wlindabla/http_client';
+
+dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }));
+
+await new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(); // network
+await new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(); // from the cache
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `storage` | `CacheStorageInterface` | `MemoryCacheStorage(100)` | Where entries are kept |
+| `ttlMs` | `number` | `60000` | Lifetime when the server gives none |
+| `methods` | `string[]` | `['GET']` | Methods whose responses are cached |
+| `respectCacheControl` | `boolean` | `true` | `no-store`, `no-cache`, `private` → not cached; `max-age=N` replaces `ttlMs` |
+| `invalidateOnUnsafe` | `boolean` | `true` | A successful `POST`/`PUT`/`PATCH`/`DELETE` on a URL deletes its cached `GET` |
+| `keyGenerator` | `(ctx) => string` | `"METHOD url"` | Cache key (`ctx` = `{ method, url, headers }`) |
+| `priority` | `number` | `10` | `REQUEST` priority (`RESPONSE` uses `-priority`) |
+
+What is cached: successful responses (2xx) with a replayable body. Error responses and `responseType: 'stream'` are never cached.
+
+**Different users: set `keyGenerator`.** The default key ignores who is asking. If the response depends on the user or language, add it, or one user's data can be served to another:
+
+```typescript
+new CacheSubscriber({
+  keyGenerator: ({ method, url, headers }) => `${headers.get('X-User-Id')} ${method} ${url}`,
+});
+```
+(Read a header you set on the request itself: headers added later on `BEFORE_SEND`, such as by `AuthSubscriber`, are not visible when the key is computed.)
+
+The cached value is the same response object for every hit: treat `response.data` as read-only.
+
+### Your own storage
+
+Implement three methods (each may be sync or `async`). An entry is `{ value, expiresAt }`; `value` is a response object, so an external store (Redis, IndexedDB…) must serialize it, and rebuild it on `get`.
+
+```typescript
+import type { CacheStorageInterface, CacheEntry } from '@wlindabla/http_client';
+
+class SessionStorageCache implements CacheStorageInterface {
+  private mem = new Map<string, CacheEntry>();      // objects stay in memory…
+  get(key: string) { return this.mem.get(key); }
+  set(key: string, entry: CacheEntry) { this.mem.set(key, entry); }
+  delete(key: string) { this.mem.delete(key); }
+}
+```
+
+A storage that throws never breaks a request: the error is ignored and the request goes to the network.
+
+---
+
 ## Writing your own
 
 ```typescript
@@ -110,5 +165,6 @@ Higher runs first.
 |---|---|---|
 | `LoggerSubscriber` | `REQUEST` (start timer) | 1000 |
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
+| `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |
 | `LoggerSubscriber` | `BEFORE_SEND`, `TERMINATE` | −1000 (last: logs the final URL) |

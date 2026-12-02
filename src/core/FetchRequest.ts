@@ -405,6 +405,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         retryCount = 3,
         responseType = 'json' as K,
         retryOnStatusCode = false,
+        retryMethods = DEFAULT_RETRY_METHODS,
         keepalive = false
     } = fetchRequestOptions;
 
@@ -415,12 +416,19 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         delete (headers_request as Record<string, string>)["Content-Type"];
     }
 
-    if (keepalive) {
+        if (keepalive) {
         retryCount = 1;
         timeout = 0;
-    } else if (retryCount <2 && fetchRequestOptions.retryCount !== undefined) {
-        retryCount = 3;
     }
+
+    // retryCount = maximum number of attempts, always >= 1 (0 or 1 => a single attempt).
+    retryCount = Number.isFinite(retryCount) ? Math.max(1, Math.floor(retryCount)) : 3;
+
+   // Only safe methods are re-executed; POST/PATCH require an explicit opt-in.
+    const canRetry = retryMethods
+        .map((m) => m.toUpperCase())
+        .includes(String(methodSend).toUpperCase());
+    const maxAttempts = canRetry ? retryCount : 1;
 
     const fetchParams: RequestInit = {
         ...fetchRequestOptions,
@@ -433,7 +441,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         fetchParams.body = isFormData ? data : JSON.stringify(data);
     }
 
-    for (let attempt = 0; attempt < retryCount; ++attempt) {
+    for (let attempt = 0; attempt < maxAttempts; ++attempt) {
         const controller = new AbortController();
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -451,11 +459,11 @@ export async function safeFetch<K extends HttpResponseType = "json">(
             const isErrror = mapStatusToResponseType(statusCode) === "error"
 
             if (isErrror) {
-                console.warn(`Response status=${statusCode} (attempt ${attempt + 1}/${retryCount})`);
+                console.warn(`Response status=${statusCode} (attempt ${attempt + 1}/${maxAttempts})`);
 
                 if (isClientError(statusCode)
                     || (isServerError(statusCode) && !retryOnStatusCode)
-                    || attempt === retryCount - 1) {
+                    || attempt === maxAttempts - 1) {
                     return await parseHttpErrorResponse(response);
                 }
 
@@ -472,18 +480,18 @@ export async function safeFetch<K extends HttpResponseType = "json">(
 
             if (timeoutId) clearTimeout(timeoutId);
 
-            const isLastAttempt = attempt === retryCount - 1;
+            const isLastAttempt = attempt === maxAttempts - 1;
 
              if (error instanceof HttpRedirectResponseError) {
                 // Retrying won't help: the server will keep redirecting
                 // (expired session/token, maintenance page, etc.). Surface
                 // it immediately with its full context intact.
-                console.warn(`Unexpected redirect (attempt ${attempt + 1}/${retryCount}): ${error.message}`);
+                console.warn(`Unexpected redirect (attempt ${attempt + 1}/${maxAttempts}): ${error.message}`);
                 throw error;
             }
             
             if (error.name === "AbortError") {
-                console.warn(`Timeout (attempt ${attempt + 1}/${retryCount})`);
+                console.warn(`Timeout (attempt ${attempt + 1}/${maxAttempts})`);
 
                 if (isLastAttempt) {
 
@@ -494,13 +502,13 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                     );
                 }
 
-            } else if (error.message.includes("NetworkError") || error.message.includes("Failed to fetch")) {
+           } else if (isNetworkError(error)) {      
 
-                console.warn(`Network error: ${error.message} (attempt ${attempt + 1}/${retryCount})`);
+                console.warn(`Network error: ${error.message} (attempt ${attempt + 1}/${maxAttempts})`);
 
                 if (isLastAttempt) {
                     throw new HttpFetchError(
-                        `Network error after ${retryCount} attempts: ${error.message}`,
+                        `Network error after ${maxAttempts} attempts: ${error.message}`,
                         url,
                         { cause: error }
                     );
@@ -512,11 +520,11 @@ export async function safeFetch<K extends HttpResponseType = "json">(
             }
 
             else {
-                console.error(`Unexpected error: ${error.message} (attempt ${attempt + 1}/${retryCount})`);
+                console.error(`Unexpected error: ${error.message} (attempt ${attempt + 1}/${maxAttempts})`);
 
                 if (isLastAttempt) {
                     throw new HttpFetchError(
-                        `Unexpected error after ${retryCount} attempts: ${error.message}`,
+                        `Unexpected error after ${maxAttempts} attempts: ${error.message}`,
                         url,
                         { cause: error }
                     );
@@ -529,7 +537,26 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         }
     }
 
-    throw new HttpFetchError("Unexpected fallthrough in httpFetchHandler", url);
+    throw new HttpFetchError("Unexpected fallthrough in safeFetch", url);
+}
+
+/** Methods that can be re-executed by default: those that can be repeated without risk. */
+const DEFAULT_RETRY_METHODS: HttpMethod[] = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
+
+/** Low-level codes carried by `error.cause` in Node (undici) when the transport fails. */
+const NETWORK_ERROR_CODES = new Set([
+    'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE',
+    'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** Browser messages: Chrome “Failed to fetch”, Firefox “NetworkError…”, Safari “Load failed”, Node “fetch failed”. */
+const NETWORK_ERROR_MESSAGE = /fetch failed|failed to fetch|networkerror|load failed|network request failed/i;
+
+function isNetworkError(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code && NETWORK_ERROR_CODES.has(code)) return true;
+    return error instanceof TypeError && NETWORK_ERROR_MESSAGE.test(error.message);
 }
 
 interface HttpFetchErrorOptions {

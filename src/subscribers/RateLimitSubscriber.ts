@@ -7,9 +7,10 @@
  */
 //src/subscribers/RateLimitSubscriber.ts
 import type { EventSubscriberInterface } from "@wlindabla/event_dispatcher";
-import { FetchRequestEvent, HttpClientEvents } from "../events";
+import { FetchRequestEvent, FetchResponseEvent, HttpClientEvents } from "../events";
 import type { FetchRequestInterface } from "../contracts";
 import { HttpFetchError, RateLimitError } from "../exceptions";
+import { parseRetryAfter } from "../retry";
 
 export interface RateLimitSubscriberOptions {
     /** Maximum number of requests allowed per interval. Default 10. */
@@ -23,6 +24,11 @@ export interface RateLimitSubscriberOptions {
      * - otherwise : wait when the delay fits, refuse with RateLimitError when it does not
      */
     maxWaitMs?: number;
+    /**
+     * When the server answers 429 with a Retry-After header, pause the budget of that key until then,
+     * so every later call to the same host waits (or is refused, see maxWaitMs). Default true.
+     */
+    respectRetryAfter?: boolean;
     /** Limit identity. Default: the URL origin (one budget per host). */
     keyGenerator?: (url: string) => string;
     /** Called when a request has to wait (logging, metrics). Errors thrown here are ignored. */
@@ -47,14 +53,22 @@ const CANCEL_POLL_MS = 50;
  * - wait longer than allowed → the request is refused with RateLimitError, nothing is reserved
  *
  * The limit counts requests, not retry attempts: the retries of one request are not throttled.
+ *
+ * With `respectRetryAfter` (default), a final 429 answer carrying `Retry-After` also pauses the
+ * budget of that host. The 429 answers that `retryStrategy` retries inside the same request are
+ * handled by the retry strategy itself.
  */
 export class RateLimitSubscriber implements EventSubscriberInterface {
     /** Granted slot times per key, ascending, at most `limit` entries. */
     private readonly slots = new Map<string, number[]>();
 
+    /** Time until which a key is paused by a 429 Retry-After. */
+    private readonly blockedUntil = new Map<string, number>();
+
     private readonly limit: number;
     private readonly intervalMs: number;
     private readonly maxWaitMs: number;
+    private readonly respectRetryAfter: boolean;
     private readonly keyGenerator: (url: string) => string;
     private readonly onThrottle?: RateLimitSubscriberOptions['onThrottle'];
     private readonly priority: number;
@@ -63,6 +77,7 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
         this.limit = Math.max(1, Math.floor(options.limit ?? 10));
         this.intervalMs = Math.max(1, options.intervalMs ?? 1000);
         this.maxWaitMs = Math.max(0, options.maxWaitMs ?? 30_000);
+        this.respectRetryAfter = options.respectRetryAfter ?? true;
         this.keyGenerator = options.keyGenerator ?? ((url) => new URL(url).origin);
         this.onThrottle = options.onThrottle;
         this.priority = options.priority ?? 6;
@@ -71,13 +86,30 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
     getSubscribedEvents() {
         return {
             [HttpClientEvents.REQUEST]: { listener: 'onRequest', priority: this.priority },
+            [HttpClientEvents.RESPONSE]: { listener: 'onResponse' },
         };
     }
 
     /** Forgets the slots of one key, or of every key when none is given. */
     reset(key?: string): void {
-        if (key === undefined) this.slots.clear();
-        else this.slots.delete(key);
+        if (key === undefined) { this.slots.clear(); this.blockedUntil.clear(); }
+        else { this.slots.delete(key); this.blockedUntil.delete(key); }
+    }
+
+    /** Pauses the budget of a key after a 429 with Retry-After. */
+    onResponse(event: FetchResponseEvent): void {
+        if (!this.respectRetryAfter) return;
+        const response = event.getResponse();
+        if (response.statusCode !== 429) return;
+
+        const retryAfter = parseRetryAfter(response as unknown as Response);
+        if (retryAfter === null || retryAfter <= 0) return;
+
+        let key: string;
+        try { key = this.keyGenerator(String(event.getRequest().getFetchRequestOptions().url)); } catch { return; }
+
+        const until = Date.now() + retryAfter;
+        if (until > (this.blockedUntil.get(key) ?? 0)) this.blockedUntil.set(key, until);
     }
 
     async onRequest(event: FetchRequestEvent): Promise<void> {
@@ -108,11 +140,7 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
      */
     private reserve(key: string, now: number): number | null {
         const times = this.slots.get(key) ?? [];
-        // Only the last `limit` slots matter; older ones are expired or irrelevant.
-        const full = times.length >= this.limit;
-        let slot = now;
-        if (full) slot = Math.max(slot, times[times.length - this.limit]! + this.intervalMs);
-        if (times.length > 0) slot = Math.max(slot, times[times.length - 1]!); // keep arrival order
+        const slot = this.earliestSlot(key, times, now);
 
         const delay = slot - now;
         if (delay > this.maxWaitMs) return null;
@@ -126,10 +154,16 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
 
     /** Delay before a request could be accepted, for the RateLimitError (never reserves). */
     private nextFreeIn(key: string, now: number): number {
-        const times = this.slots.get(key) ?? [];
-        if (times.length < this.limit) return 0;
-        const slot = Math.max(now, times[times.length - this.limit]! + this.intervalMs, times[times.length - 1]!);
-        return slot - now;
+        return this.earliestSlot(key, this.slots.get(key) ?? [], now) - now;
+    }
+
+    /** Earliest time a new request may leave: window budget, arrival order and 429 pause. */
+    private earliestSlot(key: string, times: number[], now: number): number {
+        let slot = Math.max(now, this.blockedUntil.get(key) ?? 0);
+        // Only the last `limit` slots matter; older ones are expired or irrelevant.
+        if (times.length >= this.limit) slot = Math.max(slot, times[times.length - this.limit]! + this.intervalMs);
+        if (times.length > 0) slot = Math.max(slot, times[times.length - 1]!); // keep arrival order
+        return slot;
     }
 
     /** Keeps the map small when many different hosts are called. */
@@ -137,6 +171,9 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
         if (this.slots.size < 100) return;
         for (const [key, times] of this.slots) {
             if (times[times.length - 1]! <= now - this.intervalMs) this.slots.delete(key);
+        }
+        for (const [key, until] of this.blockedUntil) {
+            if (until <= now) this.blockedUntil.delete(key);
         }
     }
 

@@ -17,6 +17,11 @@ beforeAll(async () => {
     server = http.createServer((q, res) => {
         hits.push({ path: q.url ?? '', at: Date.now() });
         res.setHeader('content-type', 'application/json');
+        if ((q.url ?? '').startsWith('/limited')) {
+            res.statusCode = 429;
+            res.setHeader('retry-after', '1');
+            return res.end('{}');
+        }
         res.setHeader('cache-control', 'max-age=60');
         res.end('{}');
     });
@@ -171,5 +176,53 @@ describe('RateLimitSubscriber', () => {
         limiter.reset();
         await call('/3');
         expect(hits.map((h) => h.path)).toEqual(['/1', '/3']);
+    });
+
+    describe('429 Retry-After', () => {
+        it('pauses the budget of the host after a 429 with Retry-After', async () => {
+            const call = caller([new RateLimitSubscriber({ limit: 100, intervalMs: 1000 })]);
+            await call('/limited'); // 429, Retry-After: 1 second
+            const t0 = Date.now();
+            await call('/after');
+            expect(Date.now() - t0).toBeGreaterThanOrEqual(850);
+            expect(hits.map((h) => h.path)).toEqual(['/limited', '/after']);
+        });
+
+        it('refuses with RateLimitError when the pause is longer than maxWaitMs', async () => {
+            const call = caller([new RateLimitSubscriber({ limit: 100, intervalMs: 1000, maxWaitMs: 200 })]);
+            await call('/limited');
+            const error = await call('/after').catch((e) => e);
+            expect(error).toBeInstanceOf(RateLimitError);
+            expect(error.retryAfterMs).toBeGreaterThan(500);
+            expect(error.retryAfterMs).toBeLessThanOrEqual(1000);
+            expect(hits).toHaveLength(1);
+        });
+
+        it('does nothing when respectRetryAfter is false', async () => {
+            const call = caller([new RateLimitSubscriber({ limit: 100, intervalMs: 1000, respectRetryAfter: false })]);
+            await call('/limited');
+            const t0 = Date.now();
+            await call('/after');
+            expect(Date.now() - t0).toBeLessThan(400);
+        });
+
+        it('only pauses the key that received the 429', async () => {
+            const limiter = new RateLimitSubscriber({
+                limit: 100, intervalMs: 1000, maxWaitMs: 0, keyGenerator: (url) => new URL(url).pathname.split('/')[1]!,
+            });
+            const call = caller([limiter]);
+            await call('/limited/1');
+            await call('/other/1'); // another key: not paused
+            expect(await call('/limited/2').catch((e) => e)).toBeInstanceOf(RateLimitError);
+        });
+
+        it('reset() lifts the pause', async () => {
+            const limiter = new RateLimitSubscriber({ limit: 100, intervalMs: 1000, maxWaitMs: 0 });
+            const call = caller([limiter]);
+            await call('/limited');
+            expect(await call('/after').catch((e) => e)).toBeInstanceOf(RateLimitError);
+            limiter.reset();
+            await call('/after');
+        });
     });
 });

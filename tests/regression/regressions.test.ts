@@ -16,6 +16,7 @@ import {
     HttpClientEvents,
     HttpResponse,
     DefaultFetchDelegate,
+    DefaulFetchDelegate,
     safeFetch,
     HttpFetchError,
 } from '../../src';
@@ -259,7 +260,7 @@ describe('R13 – the library is silent by default (no console output)', () => {
     }, 10000);
 
     it('deprecated misspelled alias still works and is a DefaultFetchDelegate', () => {
-        expect(new DefaultFetchDelegate()).toBeInstanceOf(DefaultFetchDelegate);
+        expect(new DefaulFetchDelegate()).toBeInstanceOf(DefaultFetchDelegate);
     });
 });
 

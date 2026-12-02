@@ -17,19 +17,33 @@ import {
     FetchRequestInterface
 } from "../contracts";
 
-export class DefaultFetchDelegate implements FetchDelegateInterface {
+export class DefaulFetchDelegate implements FetchDelegateInterface {
     
-    public prepareRequest(_request: FetchRequestInterface): void {}
+    public prepareRequest(request: FetchRequestInterface): void {
+       console.log(request)
+    }
 
-    public requestStarted(_request: FetchRequestInterface): void {}
+    public requestStarted(_request: FetchRequestInterface): void {
+        console.log(_request)
+    }
 
-    public requestSucceededWithResponse(_request: FetchRequestInterface, _fetchResponse: FetchResponseInterface): void {}
+    public requestSucceededWithResponse(request: FetchRequestInterface, fetchResponse: FetchResponseInterface): void {
+        console.log(request,fetchResponse)
+    }
 
-    public requestPreventedHandlingResponse(_request: FetchRequestInterface, _fetchResponse: FetchResponseInterface): void {}
+    public requestPreventedHandlingResponse(request: FetchRequestInterface, fetchResponse: FetchResponseInterface): void {
+        console.log(request, fetchResponse)
+    }
 
-    public requestFailedWithResponse(_request: FetchRequestInterface, _response: FetchResponseInterface) {}
+    public requestFailedWithResponse(request: FetchRequestInterface, response: FetchResponseInterface) {
+        console.log(request, response)
+    }
  
-    public requestErrored(_request: FetchRequestInterface, _error: Error): void {}
+    public requestErrored(request: FetchRequestInterface, error: Error): void {
+        console.log(request,error)
+    }
 
-    public requestFinished(_request: FetchRequestInterface): void {}
+    public requestFinished(_request: FetchRequestInterface): void {
+        console.log(_request)
+    }
 }

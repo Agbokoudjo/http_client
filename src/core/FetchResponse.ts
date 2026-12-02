@@ -210,11 +210,13 @@ export function guardAgainstUnexpectedRedirect(responseType: HttpResponseType, r
  * jsonResult.data // Type: unknown (cast as needed)
  * ```
  */
-export async function responseTypeHandle<K extends HttpResponseType>(
+export async function responseTypeHandle<K extends HttpResponseType="json">(
     responseType: K,
     response: Response
 ): Promise<FetchResponseInterface<ResponseTypeMap[K]>> {
+
     guardAgainstUnexpectedRedirect(responseType, response);
+
 
     if (response.status === 204 || response.headers.get("content-length") === "0") {
         return new HttpResponse<K>(response, '' as K) as HttpResponse<ResponseTypeMap[K]>;
@@ -222,12 +224,7 @@ export async function responseTypeHandle<K extends HttpResponseType>(
 
     switch (responseType) {
         case "json":
-        {
-            // An empty body without Content-Length (chunked, proxies) is not an error:
-            // same result as the Content-Length: 0 case above.
-            const raw = await response.text();
-            return new HttpResponse(response, raw === '' ? '' : JSON.parse(raw)) as HttpResponse<ResponseTypeMap[K]>;
-        }
+            return new HttpResponse(response, await response.json()) as HttpResponse<ResponseTypeMap[K]>;
 
         case "text":
             return new HttpResponse(response, await response.text()) as HttpResponse<ResponseTypeMap[K]>;

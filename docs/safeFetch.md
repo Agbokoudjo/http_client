@@ -1,5 +1,6 @@
 # @wlindabla/http_client - HTTP Fetch Handler Documentation
 
+**Version:** 1.0.0  
 **Author:** AGBOKOUDJO Franck  
 **Company:** INTERNATIONALES WEB APPS & SERVICES  
 **Contact:** internationaleswebservices@gmail.com
@@ -133,10 +134,9 @@ export async function safeFetch<T = unknown>({
 | `data` | `T` | `null` | ❌ No | Request body data (automatically stringified for JSON objects) |
 | `optionsheaders` | `HeadersInit` | See below | ❌ No | Custom HTTP headers for the request |
 | `timeout` | `number` | `45000` | ❌ No | Request timeout in milliseconds (0 = no timeout) |
-| `retryCount` | `number` | `3` | ❌ No | Maximum number of attempts, **including the first one** (`0` or `1` = a single attempt) |
+| `retryCount` | `number` | `3` | ❌ No | Number of retry attempts on failure |
 | `responseType` | `HttpResponseType` | `'json'` | ❌ No | Response format: `'json' | 'text' | 'blob' | 'arrayBuffer' | 'formData' | 'stream'` |
-| `retryOnStatusCode` | `boolean` | `false` | ❌ No | Whether to retry on 5xx status codes (4xx are never retried) |
-| `retryMethods` | `HttpMethod[]` | `['GET','HEAD','OPTIONS','PUT','DELETE']` | ❌ No | Methods allowed to be retried. `POST`/`PATCH` get a single attempt unless listed |
+| `retryOnStatusCode` | `boolean` | `false` | ❌ No | Whether to retry on error HTTP status codes (4xx, 5xx) |
 | `keepalive` | `boolean` | `false` | ❌ No | Maintain connection after request completes |
 
 #### Default Headers
@@ -206,7 +206,6 @@ interface FetchRequestOptions<T = unknown> {
   retryCount?: number;
   responseType?: HttpResponseType;
   retryOnStatusCode?: boolean;
-  retryMethods?: HttpMethod[];
   keepalive?: boolean;
 }
 ```
@@ -265,10 +264,10 @@ The function automatically detects and categorizes errors:
 | Error Type | Trigger | Behavior |
 |------------|---------|----------|
 | **Timeout** | Request exceeds timeout duration | Aborts request, logs warning, retries if attempts remain |
-| **Network Error** | Connection failure, DNS resolution failure | Retries with a linear back-off (1 s × attempt), retryable methods only |
-| **Abort Error** | Per-attempt timeout elapsed | Retried, then `HttpFetchError` ("timed out"). A cancellation by your own `signal` is **not** retried ("Request was cancelled by user") |
-| **HTTP Error Status** | 4xx or 5xx response codes | Detected and returned (5xx retried only if `retryOnStatusCode` is enabled; 4xx never) |
-| **Unexpected Error** | Any other exception | Retried, or thrown on the final attempt |
+| **Network Error** | Connection failure, DNS resolution failure | Logs error, retries with exponential backoff |
+| **Abort Error** | Request cancelled by AbortController | Treated as timeout, triggers retry or throws |
+| **HTTP Error Status** | 4xx or 5xx response codes | Detected and returned (retry only if `retryOnStatusCode` enabled) |
+| **Unexpected Error** | Any other exception | Logged, retried, or thrown on final attempt |
 
 #### Response Status Classification
 
@@ -440,7 +439,7 @@ try {
 try {
   const response = await safeFetch({
     url: 'https://api.example.com/users',
-    retryOnStatusCode: true,  // Retry on 5xx
+    retryOnStatusCode: true,  // Retry on 4xx/5xx
     responseType: 'json'
   });
   
@@ -574,8 +573,7 @@ The function follows a strict internal sequence:
 
 - Validates and prepares all configuration options
 - Sets default values for missing parameters
-- `retryCount` is clamped to at least 1 (`0` or `1` = a single attempt); a non-finite value falls back to 3
-- The effective number of attempts (`maxAttempts`) is 1 when the method is not in `retryMethods`
+- If `retryCount < 2`, automatically sets to 3 (safety mechanism)
 
 #### 2. FormData Detection
 
@@ -611,10 +609,10 @@ if (data && ["POST", "PUT", "PATCH"].includes(methodSend)) {
 
 #### 5. Retry Loop Execution
 
-The function enters a `for` loop executing up to `maxAttempts` times (`retryCount`, or 1 for a method that is not retryable):
+The function enters a `for` loop executing up to `retryCount` times:
 
 ```typescript
-for (let attempt = 0; attempt < maxAttempts; ++attempt) {
+for (let attempt = 0; attempt < retryCount; ++attempt) {
   // Setup: Create AbortController for this attempt
   // Execute: fetch(url, params)
   // Evaluate: Check response status
@@ -632,14 +630,14 @@ The function retries when:
 
 | Condition | Retry Delay | Max Attempts |
 |-----------|-------------|--------------|
-| Network error | `1000 * (attempt + 1)` ms | `retryCount` (retryable methods) |
-| Timeout (AbortError) | None (immediate) | `retryCount` (retryable methods) |
+| Network error | `1000 * (attempt + 1)` ms | `retryCount` |
+| Timeout (AbortError) | None (immediate) | `retryCount` |
 | 5xx server error | `500 * (attempt + 1)` ms | Only if `retryOnStatusCode: true` |
-| 4xx client error | None (returns immediately) | Never retried |
+| 4xx client error | None (returns immediately) | Only if `retryOnStatusCode: true` |
 
-#### Back-off
+#### Exponential Backoff
 
-Retry delays increase **linearly** (`base × attempt`) to avoid overwhelming the server:
+Retry delays increase exponentially to avoid overwhelming the server:
 
 ```
 Attempt 1: Fail immediately or wait 500ms
@@ -652,12 +650,10 @@ Attempt 4: Wait 2000ms (2 seconds)
 
 The function **does NOT retry** when:
 
-1. `retryCount` is `0` or `1` (a single attempt)
-2. Response is 4xx (client error)
+1. `retryCount = 1` (but internally sets to 3, overriding this)
+2. Response is 4xx (client error) unless `retryOnStatusCode: true`
 3. `keepalive: true` is set (forces `retryCount: 1`)
-4. The method is not in `retryMethods` (e.g. `POST`, `PATCH`)
-5. The request was cancelled (`signal` aborted or `FetchRequest.cancel()`)
-6. It's the final attempt (throws or returns error)
+4. It's the final attempt (throws or returns error)
 
 ---
 
@@ -1660,102 +1656,3 @@ For issues, feature requests, or questions:
 **Last Updated:** December 2025  
 **Documentation Version:** 2.4.0  
 **Status:** Production Ready ✅
-
----
-
-## Custom retry strategy (`retryStrategy`, `onRetry`)
-
-By default `safeFetch` applies fixed rules (see [Retry logic](#5-retry-loop-execution) above). Pass a `retryStrategy` to take control, as with Symfony's `RetryableHttpClient`.
-
-```typescript
-import { safeFetch, GenericRetryStrategy } from '@wlindabla/http_client';
-
-await safeFetch({
-  url,
-  retryCount: 5, // maximum number of attempts, the first one included
-  retryStrategy: new GenericRetryStrategy({
-    delayMs: 500,
-    maxDelayMs: 10_000,
-    statusCodes: [429, 502, 503, 504],
-  }),
-  onRetry: ({ attempt, reason, delay }) =>
-    console.warn(`retry #${attempt} (${reason}) in ${delay} ms`),
-});
-```
-
-With these values the waits are 500 ms, 1 s, 2 s, 4 s (±10 % jitter), never more than 10 s. A `Retry-After` header sent by the server takes precedence over the computed delay.
-
-### How it works
-
-- With a strategy, **it alone decides** whether a failure is retried: status codes, timeouts, network errors and unexpected errors. `retryOnStatusCode` is ignored.
-- Without a strategy, nothing changes: the built-in rules and delays described above apply.
-- These rules still apply with a strategy:
-  - `retryCount` is the maximum number of attempts;
-  - `retryMethods` is respected, so `POST` and `PATCH` get a single attempt unless you list them;
-  - a cancellation (`cancel()` or your own `signal`) is never retried, and it interrupts the wait at once.
-- When the last attempt fails, you get the same result as without a strategy: the error response for a status code, or an `HttpFetchError` for a timeout or network error.
-
-### `GenericRetryStrategy` options
-
-| Option | Type | Default | Description |
-|---|---|---|---|
-| `statusCodes` | `number[]` | `[423, 425, 429, 500, 502, 503, 504, 507, 510]` | Status codes that trigger a retry |
-| `delayMs` | `number` | `1000` | Delay before the first retry (ms) |
-| `multiplier` | `number` | `2` | Each retry waits `multiplier` times longer than the previous one |
-| `maxDelayMs` | `number` | `0` | Upper bound of a delay (ms); `0` = no limit |
-| `jitter` | `number` | `0.1` | Random variation of the delay, from `0` (none) to `1` (±100 %) |
-| `respectRetryAfter` | `boolean` | `true` | Honour `Retry-After` (seconds or HTTP date), capped by `maxDelayMs`, without jitter |
-| `retryOnError` | `boolean` | `true` | Retry timeouts, network errors and unexpected errors |
-| `random` | `() => number` | `Math.random` | Random source, injectable for tests |
-
-### `onRetry`
-
-Called before waiting for the next attempt, with the context and the delay:
-
-```typescript
-onRetry: ({ attempt, maxAttempts, reason, url, method, response, error, delay }) => { /* … */ }
-```
-
-| Field | Description |
-|---|---|
-| `attempt` | Number of the attempt that just failed (starts at 1) |
-| `maxAttempts` | Maximum number of attempts |
-| `reason` | `'status'`, `'timeout'`, `'network'` or `'error'` |
-| `url`, `method` | The request |
-| `response` | Present when `reason === 'status'` (body not consumed) |
-| `error` | Present for the other reasons |
-| `delay` | Milliseconds about to be waited |
-
-An error thrown inside `onRetry` is ignored: a logging hook must not break the request.
-
-### Writing your own strategy
-
-Implement two methods; delays are in milliseconds.
-
-```typescript
-import type { RetryStrategyInterface, RetryContext } from '@wlindabla/http_client';
-
-// Retry only 503, and always wait 2 s
-class Only503 implements RetryStrategyInterface {
-  shouldRetry(context: RetryContext): boolean {
-    return context.reason === 'status' && context.response?.status === 503;
-  }
-  getDelay(): number {
-    return 2000;
-  }
-}
-
-await safeFetch({ url, retryCount: 3, retryStrategy: new Only503() });
-```
-
-### With `FetchRequest`
-
-`retryStrategy` and `onRetry` are ordinary request options, so they work the same way through the event-driven client:
-
-```typescript
-new FetchRequest(undefined, dispatcher, {
-  url,
-  retryCount: 4,
-  retryStrategy: new GenericRetryStrategy({ delayMs: 300 }),
-});
-```

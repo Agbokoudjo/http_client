@@ -293,8 +293,6 @@ export class FetchRequestEvent extends RequestEvent {
      * Calling this also stops event propagation.
      */
     public resolve(value: unknown): void {
-        // Short-circuit as documented: handle() waits for this resolution instead of fetching.
-        this.preventDefault();
         this.resolvePromise(value);
         this.stopPropagation();
     }
@@ -308,7 +306,6 @@ export class FetchRequestEvent extends RequestEvent {
      * Calling this also stops event propagation.
      */
     public reject(reason?: any): void {
-        this.preventDefault();
         this.rejectPromise(reason);
         this.stopPropagation();
     }
@@ -395,19 +392,11 @@ export class FetchBeforeSendEvent extends RequestEvent {
             ...this._fetchOptions,
             ...options,
             headers: {
-                ...headersToRecord(this._fetchOptions.headers),
-                ...headersToRecord(options.headers)
+                ...(this._fetchOptions.headers || {}),
+                ...(options.headers || {})
             }
         };
     }
-}
-
-/** Plain-object view of any HeadersInit (Headers instance, tuples or record). */
-function headersToRecord(headers?: HeadersInit): Record<string, string> {
-    if (!headers) return {};
-    if (typeof Headers !== 'undefined' && headers instanceof Headers) return Object.fromEntries(headers.entries());
-    if (Array.isArray(headers)) return Object.fromEntries(headers);
-    return { ...(headers as Record<string, string>) };
 }
 
 /**
@@ -568,3 +557,5 @@ export class TerminateEvent extends HttpEvent {
         return this.customOptions;
     }
 }
+
+

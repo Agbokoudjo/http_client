@@ -10,15 +10,7 @@
  * For more information, please feel free to contact the author.
  */
 //src/types/index.ts
-/**
- * Minimal structural shape of a Node.js EventEmitter.
- * Declared locally so the published typings do not import "node:events"
- * (which would require @types/node for browser/TypeScript consumers).
- */
-export interface EventEmitterLike {
-    on(eventName: string | symbol, listener: (...args: any[]) => void): unknown;
-    emit(eventName: string | symbol, ...args: any[]): unknown;
-}
+import type { EventEmitter } from "node:events";
 
 /**
  * Mapping between response type strings and their corresponding TypeScript types
@@ -42,6 +34,8 @@ export type HttpMethod =
     | 'DELETE'
     | 'PURGE'
     | 'OPTIONS'
+    | 'TRACE'
+    | 'CONNECT'
     | 'QUERY'
     ;
 
@@ -79,7 +73,6 @@ export interface FetchRequestOptions<T extends FetchBodyData = any> extends Requ
     responseType?: HttpResponseType;
 
     retryOnStatusCode?: boolean; // Whether to retry the request for certain HTTP status codes (e.g., 5xx)    
-
     /**
      * HTTP methods that may be retried (status codes, timeouts, network errors).
      * Defaults to the idempotent methods: GET, HEAD, OPTIONS, PUT, DELETE.
@@ -87,43 +80,9 @@ export interface FetchRequestOptions<T extends FetchBodyData = any> extends Requ
      */
     retryMethods?: HttpMethod[];
 
-    /**
-     * Decides whether a failed attempt is retried and how long to wait.
-     * When provided it replaces the built-in rules (`retryOnStatusCode`, fixed delays):
-     * the strategy alone decides for status codes, timeouts, network and unexpected errors.
-     * `retryCount` (max attempts) and `retryMethods` still apply, and a cancellation is never retried.
-     */
-    retryStrategy?: RetryStrategyInterface;
-
-    /** Called before waiting for the next attempt. Errors thrown here are ignored. */
-    onRetry?: (context: RetryContext & { delay: number }) => void | Promise<void>;
-
     requestType?: RequestType;
     eventTarget?: EventTargetRequest;
     customOptions?: Record<string, any>;
-}
-
-/** Why an attempt failed. */
-export type RetryReason = 'status' | 'timeout' | 'network' | 'error';
-
-/** Information given to a retry strategy after a failed attempt. */
-export interface RetryContext {
-    /** 1-based number of the attempt that just failed. */
-    attempt: number;
-    maxAttempts: number;
-    reason: RetryReason;
-    url: string | URL;
-    method: string;
-    /** Present when `reason === 'status'` (body not consumed). */
-    response?: Response;
-    /** Present for timeout, network and unexpected errors. */
-    error?: unknown;
-}
-
-/** Symfony-style retry strategy: decide, then compute the delay (milliseconds). */
-export interface RetryStrategyInterface {
-    shouldRetry(context: RetryContext): boolean;
-    getDelay(context: RetryContext): number;
 }
 
 export type HttpResponseTypeCase = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'stream' | 'formData';
@@ -161,7 +120,7 @@ export enum EventTargetType {
  */
 export interface EventTargetRequest {
     type: EventTargetType;
-    instance: Window | Document | HTMLElement | EventTarget | EventEmitterLike | null;
+    instance: Window | Document | HTMLElement | EventTarget | EventEmitter| null;
 }
 
 
@@ -229,3 +188,4 @@ export interface ErrorPattern {
     /** Error key to use when matched */
     errorKey: string;
 }
+

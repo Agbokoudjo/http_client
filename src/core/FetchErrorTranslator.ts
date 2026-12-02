@@ -140,6 +140,12 @@ export class FetchErrorTranslator implements ConfigCacheAdapterTranslation, Fetc
     private readonly errorPatterns: ErrorPattern[];
 
     /**
+     * Flag to track initialization
+     * @private
+     */
+    private isInitialized: boolean;
+
+    /**
      * Creates a new FetchErrorTranslator instance
      * 
      * @param config - Optional configuration object
@@ -182,6 +188,9 @@ export class FetchErrorTranslator implements ConfigCacheAdapterTranslation, Fetc
             ...DEFAULT_PATTERNS,
             ...(config.customPatterns || [])
         ];
+
+        // Track initialization
+        this.isInitialized = false;
 
         // Initialize with default translations
         this.initializeDefaultTranslations();
@@ -419,6 +428,7 @@ export class FetchErrorTranslator implements ConfigCacheAdapterTranslation, Fetc
         try {
             await this.adapter.clear?.();
             this.logDebug('Cache cleared');
+            console.log(this.isInitialized)
         } catch (error) {
             this.logError('Failed to clear cache', error);
         }
@@ -503,6 +513,8 @@ export class FetchErrorTranslator implements ConfigCacheAdapterTranslation, Fetc
                 this.addTranslations(lang, trans);
             }
         }
+
+        this.isInitialized = true;
     }
 
     /**

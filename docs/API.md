@@ -13,11 +13,8 @@
 - [FetchDelegateInterface](#fetchdelegateinterface)
 - [DefaultFetchDelegate](#defaultfetchdelegate)
 - [HttpFetchError](#httpfetcherror)
-- [CircuitOpenError](#circuitopenerror)
 - [BadResponseHttp](#badresponsehttp)
 - [FetchErrorTranslator](#fetcherrortranslator)
-- [Retry strategies](#retry-strategies)
-- [Subscribers](#subscribers)
 - [Types & Enums](#types--enums)
 - [Utility Functions](#utility-functions)
 
@@ -35,7 +32,7 @@ A standalone async function for making HTTP requests **without lifecycle events*
 
 ### Features built-in
 
-- Automatic retry with configurable attempts and linear back-off (or a custom [`retryStrategy`](#retry-strategies))
+- Automatic retry with configurable count and exponential back-off
 - Timeout via `AbortController`
 - Auto-detection of `FormData` (removes `Content-Type` header)
 - Automatic JSON serialization of request body
@@ -50,12 +47,9 @@ A standalone async function for making HTTP requests **without lifecycle events*
 | `data` | `FetchBodyData` | `null` | Request body (auto-serialized to JSON unless FormData) |
 | `headers` | `HeadersInit` | See below | Request headers |
 | `timeout` | `number` | `45000` | Timeout in milliseconds (0 = no timeout) |
-| `retryCount` | `number` | `3` | Max attempts, **including the first one** (`0` or `1` = a single attempt) |
+| `retryCount` | `number` | `3` | Max retry attempts |
 | `responseType` | `HttpResponseType` | `"json"` | Expected response format |
 | `retryOnStatusCode` | `boolean` | `false` | Retry on 5xx status codes |
-| `retryMethods` | `HttpMethod[]` | `["GET","HEAD","OPTIONS","PUT","DELETE"]` | Methods that may be retried. `POST` and `PATCH` are never retried unless listed here |
-| `retryStrategy` | `RetryStrategyInterface` | — | Decides alone whether to retry and how long to wait; replaces `retryOnStatusCode` and the fixed delays. See [Retry strategies](#retry-strategies) |
-| `onRetry` | `(context & { delay }) => void \| Promise<void>` | — | Called before waiting for the next attempt; its errors are ignored |
 | `keepalive` | `boolean` | `false` | Enable keepalive (forces retryCount=1, timeout=0) |
 
 **Default headers:**
@@ -112,17 +106,14 @@ const reader = (res.data as ReadableStream).getReader();
 
 | Scenario | Behavior |
 |---|---|
-| `AbortError` (timeout) | Retries up to `retryCount` attempts, then throws `HttpFetchError` |
-| Network error (`Failed to fetch`, Node `fetch failed` / `ECONNREFUSED`…) | Retries with 1s × attempt delay, then throws `HttpFetchError` |
+| `AbortError` (timeout) | Retries up to `retryCount`, then throws `HttpFetchError` |
+| Network error (`Failed to fetch`) | Retries with 1s × attempt delay, then throws `HttpFetchError` |
 | 4xx client error | Never retried — returns error response immediately |
 | 5xx server error + `retryOnStatusCode: false` | Returns error response immediately |
 | 5xx server error + `retryOnStatusCode: true` | Retries with 500ms × attempt delay |
 | Unexpected error | Retries with 500ms × attempt delay |
-| Method not in `retryMethods` (e.g. `POST`) | Single attempt, never retried |
-| Cancellation (`cancel()` or your own `signal`) | Aborts the in-flight request at once, never retried, throws `HttpFetchError("Request was cancelled by user")` |
 
-**[See the documentation of the function safeFetch](./safeFetch.md)**
-
+**[see the documentation of the function safeFetch](./docs/safeFetch.md)** 
 ---
 
 ## `FetchRequest`
@@ -244,17 +235,15 @@ Implement this interface to control UI state, logging, or any other side-effect 
 
 ## `DefaultFetchDelegate`
 
-The built-in no-op implementation: every hook does nothing, so the library prints nothing by default. Extend it and override only the hooks you need.
-
-> `DefaulFetchDelegate` (misspelled) is a deprecated alias kept for backward compatibility.
+The built-in no-op implementation. All methods simply `console.log` their arguments. Replace it with your own implementation in production.
 
 ```typescript
-import { DefaultFetchDelegate } from '@wlindabla/http_client';
+import { DefaulFetchDelegate } from '@wlindabla/http_client';
 
 // Used automatically when no delegate is provided:
 const request = new FetchRequest(undefined, dispatcher, options);
 // equivalent to:
-const request = new FetchRequest(new DefaultFetchDelegate(), dispatcher, options);
+const request = new FetchRequest(new DefaulFetchDelegate(), dispatcher, options);
 ```
 
 ---
@@ -282,20 +271,6 @@ try {
     console.error('URL:', error.url);
     console.error('Cause:', error.cause);
   }
-}
-```
-
----
-
-## `CircuitOpenError`
-
-Thrown (through the `ERROR` phase) by `CircuitBreakerSubscriber` when a call is refused because the circuit is open. Nothing was sent. It extends `HttpFetchError`, so existing `catch` blocks keep working.
-
-```typescript
-class CircuitOpenError extends HttpFetchError {
-  readonly name: string;          // "CircuitOpenError"
-  readonly circuitKey: string;    // the circuit that is open (default: the host origin)
-  readonly retryAfterMs: number;  // time left before a trial call is allowed
 }
 ```
 
@@ -435,51 +410,6 @@ Access or replace the cache adapter at runtime.
 **[see the documentation of the FetchErrorTranslator](./docs/FetchErrorTranslator.md)** 
 ---
 
-## Retry strategies
-
-A strategy decides, after a failed attempt, whether to retry and how long to wait. Pass it with the `retryStrategy` option of `safeFetch` or `FetchRequest`.
-
-```typescript
-interface RetryStrategyInterface {
-  shouldRetry(context: RetryContext): boolean;
-  getDelay(context: RetryContext): number;   // milliseconds
-}
-
-interface RetryContext {
-  attempt: number;          // 1-based number of the attempt that just failed
-  maxAttempts: number;
-  reason: 'status' | 'timeout' | 'network' | 'error';
-  url: string | URL;
-  method: string;
-  response?: Response;      // when reason === 'status' (body not consumed)
-  error?: unknown;          // otherwise
-}
-```
-
-`GenericRetryStrategy` is the provided implementation (exponential back-off, jitter, `Retry-After`, configurable status codes). Options, `onRetry` and a custom strategy example: [safeFetch.md](./safeFetch.md#custom-retry-strategy-retrystrategy-onretry).
-
-`parseRetryAfter(response, now?)` returns the `Retry-After` header of a response in milliseconds, or `null`.
-
----
-
-## Subscribers
-
-Ready-made event subscribers, **opt-in**: the library never instantiates or registers them. Register with `dispatcher.addSubscriber(...)`.
-
-| Class | Purpose | Main options |
-|---|---|---|
-| `ScopingSubscriber` | Base URI + default headers (origin-scoped) | `baseUri`, `headers` |
-| `AuthSubscriber` | Authentication header | `token`, `header`, `scheme`, `origins` |
-| `LoggerSubscriber` | One log line in, one out (no headers, no body) | logger (`console` by default) |
-| `CacheSubscriber` | Response cache for `GET` | `storage`, `ttlMs`, `keyGenerator`, `respectCacheControl` |
-| `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | `failureThreshold`, `resetTimeoutMs`, `keyGenerator` |
-| `MockResponseSubscriber` | Canned responses without network, for tests | routes `{ method, url, response, times }`, `onUnmatched` |
-
-Also exported: `MemoryCacheStorage`, `CacheStorageInterface`, `CacheEntry`, `CircuitOpenError`.
-Full reference with examples: [SUBSCRIBERS.md](./SUBSCRIBERS.md).
-
----
-
 ## Types & Enums
 
 ### `HttpMethod`
@@ -487,10 +417,8 @@ Full reference with examples: [SUBSCRIBERS.md](./SUBSCRIBERS.md).
 ```typescript
 type HttpMethod =
   | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  | 'HEAD' | 'OPTIONS' | 'PURGE' | 'QUERY';
+  | 'HEAD' | 'OPTIONS' | 'TRACE' | 'CONNECT' | 'PURGE' | 'QUERY';
 ```
-
-`TRACE` and `CONNECT` are not part of the type: `fetch` rejects both.
 
 ### `HttpResponseType`
 

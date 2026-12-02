@@ -49,7 +49,8 @@ import {
      TerminateEvent,
     FetchBeforeSendEvent,
  } from "../events";
-import { DefaulFetchDelegate } from "./DefaultFetchDelegate";
+
+import { DefaultFetchDelegate } from './DefaultFetchDelegate';
 
 import { HttpRedirectResponseError } from "../exceptions";
 
@@ -72,7 +73,7 @@ export class FetchRequest implements FetchRequestInterface {
         private readonly requestType: RequestType = RequestType.MAIN,
         private readonly eventTarget?: EventTargetRequest
     ) { 
-        this.fetchDelegate = _fetchDelegate ?? new DefaulFetchDelegate()
+        this.fetchDelegate = _fetchDelegate ?? new DefaultFetchDelegate()
         this._abortController = new AbortController();
     }
 

@@ -17,33 +17,27 @@ import {
     FetchRequestInterface
 } from "../contracts";
 
-export class DefaulFetchDelegate implements FetchDelegateInterface {
+/**
+ * Default delegate: does nothing.
+ *
+ * Every hook is a deliberate no-op. Parameters are prefixed with `_` so they
+ * satisfy `noUnusedParameters` without producing any output (the previous
+ * implementation printed each request to the console).
+ * Extend it and override only the hooks you need.
+ */
+export class DefaultFetchDelegate implements FetchDelegateInterface {
     
-    public prepareRequest(request: FetchRequestInterface): void {
-       console.log(request)
-    }
+    public prepareRequest(_request: FetchRequestInterface): void {}
 
-    public requestStarted(_request: FetchRequestInterface): void {
-        console.log(_request)
-    }
+    public requestStarted(_request: FetchRequestInterface): void {}
 
-    public requestSucceededWithResponse(request: FetchRequestInterface, fetchResponse: FetchResponseInterface): void {
-        console.log(request,fetchResponse)
-    }
+    public requestSucceededWithResponse(_request: FetchRequestInterface, _fetchResponse: FetchResponseInterface): void {}
 
-    public requestPreventedHandlingResponse(request: FetchRequestInterface, fetchResponse: FetchResponseInterface): void {
-        console.log(request, fetchResponse)
-    }
+    public requestPreventedHandlingResponse(_request: FetchRequestInterface, _fetchResponse: FetchResponseInterface): void {}
 
-    public requestFailedWithResponse(request: FetchRequestInterface, response: FetchResponseInterface) {
-        console.log(request, response)
-    }
+    public requestFailedWithResponse(_request: FetchRequestInterface, _response: FetchResponseInterface) {}
  
-    public requestErrored(request: FetchRequestInterface, error: Error): void {
-        console.log(request,error)
-    }
+    public requestErrored(_request: FetchRequestInterface, _error: Error): void {}
 
-    public requestFinished(_request: FetchRequestInterface): void {
-        console.log(_request)
-    }
+    public requestFinished(_request: FetchRequestInterface): void {}
 }

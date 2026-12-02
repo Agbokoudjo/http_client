@@ -30,6 +30,9 @@ Several fixes **change observable behavior**: read the migration notes first.
 - `EventEmitterLike`: small structural type replacing the `node:events` import in `EventTargetRequest.instance`.
 - Regression test suite (`tests/regression`), a `mock-fetch` test helper, and package hygiene tests.
 - `CHANGELOG.md` is now shipped with the package.
+- `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
+- `onRetry` option: callback called before each new attempt (attempt, reason, delay).
+- `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
 
 ### Fixed
 
@@ -40,6 +43,7 @@ Several fixes **change observable behavior**: read the migration notes first.
 - **Cancellation**
   - `FetchRequest.cancel()` and a caller-supplied `signal` did not abort the in-flight request: `safeFetch` replaced the signal with its own timeout controller. All signals are now combined on every attempt, with no dependency on `AbortSignal.any`.
   - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
+  - Cancelling during the wait between two attempts now wakes up at once instead of finishing the sleep.
   - `cancel()` could raise an `unhandledRejection` when no `REQUEST` listener had called `preventDefault()`.
 - **Events**
   - `async` listeners were not awaited and their errors were swallowed (see migration notes).
@@ -71,6 +75,7 @@ Several fixes **change observable behavior**: read the migration notes first.
 
 - `TERMINATE` listeners are awaited, but their errors are ignored: the outcome is already settled and must not be replaced.
 - The `@wlindabla/event_dispatcher` dependency range stays `^1.2.2` (`dispatchAsync` has been available since 1.2.2).
+- A retried response now has its body cancelled, which frees the connection while waiting.
 
 ### Deprecated
 

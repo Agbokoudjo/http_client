@@ -34,8 +34,6 @@ export type HttpMethod =
     | 'DELETE'
     | 'PURGE'
     | 'OPTIONS'
-    | 'TRACE'
-    | 'CONNECT'
     | 'QUERY'
     ;
 

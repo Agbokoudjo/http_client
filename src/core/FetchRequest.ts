@@ -168,6 +168,11 @@ export class FetchRequest implements FetchRequestInterface {
             this._rejectRequestPromise = reject;
         });
 
+        // cancel() may reject this promise when no one is listening for it
+        // (REQUEST without preventDefault): this avoids an unhandledRejection. 
+        // The `await requestInterception` further down still rejects in the standard way.
+        requestInterception.catch(() => { });
+
         const event = this.eventDispatcher.dispatch(
             new FetchRequestEvent(
                 this,
@@ -441,14 +446,24 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         fetchParams.body = isFormData ? data : JSON.stringify(data);
     }
 
+    // Signal provided by the caller (FetchRequest.cancel() or the user):
+    // it is propagated to EACH attempt, in addition to the timeout.
+    const userSignal = fetchRequestOptions.signal ?? undefined;
+
     for (let attempt = 0; attempt < maxAttempts; ++attempt) {
         const controller = new AbortController();
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        const onUserAbort = () => controller.abort(userSignal?.reason);
+
+        if (userSignal) {
+            if (userSignal.aborted) onUserAbort();
+            else userSignal.addEventListener('abort', onUserAbort, { once: true });
+        }
 
         if (!keepalive && timeout > 0) {
             timeoutId = setTimeout(() => controller.abort(), timeout);
-            fetchParams.signal = controller.signal;
         }
+        fetchParams.signal = controller.signal;
 
         try {
             const response = await fetch(url, fetchParams);
@@ -490,6 +505,11 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                 throw error;
             }
             
+            if (userSignal?.aborted) {
+                // Cancellation initiated by the caller: no retry.
+                throw new HttpFetchError("Request was cancelled by user", url, { cause: error });
+            }
+
             if (error.name === "AbortError") {
                 console.warn(`Timeout (attempt ${attempt + 1}/${maxAttempts})`);
 
@@ -534,6 +554,9 @@ export async function safeFetch<K extends HttpResponseType = "json">(
 
                 continue;
             }
+        }
+        finally {                                              
+            userSignal?.removeEventListener('abort', onUserAbort);
         }
     }
 

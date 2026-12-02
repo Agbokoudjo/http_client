@@ -10,6 +10,7 @@ import type { EventSubscriberInterface } from "@wlindabla/event_dispatcher";
 import { FetchRequestEvent, HttpClientEvents, TerminateEvent } from "../events";
 import { HttpFetchError } from "../exceptions";
 import type { FetchRequestInterface, FetchResponseInterface } from "../contracts";
+import { RequestType } from "../types";
 
 export interface DeduplicationKeyContext {
     method: string;
@@ -84,6 +85,10 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
     }
 
     async onRequest(event: FetchRequestEvent): Promise<void> {
+        // Sub requests (for example the replay made by AuthRefreshSubscriber) are internal: they never
+        // wait for, nor stand in for, the main request that created them.
+        if (event.getRequestType() !== RequestType.MAIN) return;
+    
         const options = event.getFetchOptions();
         const method = (options.methodSend ?? 'GET').toUpperCase();
         if (!this.methods.has(method)) return;

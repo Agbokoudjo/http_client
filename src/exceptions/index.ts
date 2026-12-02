@@ -46,6 +46,15 @@ export class CircuitOpenError extends HttpFetchError {
     }
 }
 
+/** Thrown (through the ERROR phase) when the client-side rate limit would make the call wait longer than allowed. */
+export class RateLimitError extends HttpFetchError {
+    constructor(url: string, public readonly rateLimitKey: string, public readonly retryAfterMs: number) {
+        super(`Rate limit reached for "${rateLimitKey}": request not sent (retry in ${Math.ceil(retryAfterMs / 1000)}s)`, url);
+        this.name = 'RateLimitError';
+        Object.setPrototypeOf(this, RateLimitError.prototype);
+    }
+}
+
 // src/exceptions/BadResponseHttp.ts
 /**
  * Represents the serialized form of a {@link BadResponseHttp} exception,

@@ -9,4 +9,7 @@ export * from "./core";
 export * from "./retry";
 export * from "./subscribers";
 export type { BadResponseHttpContext,HttpRedirectResponseErrorContext } from "./exceptions";
-export { BadResponseHttp,HttpRedirectResponseError,HttpFetchError,CircuitOpenError } from "./exceptions";
+export { BadResponseHttp,HttpRedirectResponseError,
+    HttpFetchError,CircuitOpenError,
+    RateLimitError 
+} from "./exceptions";

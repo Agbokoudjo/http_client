@@ -20,3 +20,6 @@ export type { DeduplicationSubscriberOptions, DeduplicationKeyContext } from "./
 
 export { CircuitBreakerSubscriber } from "./CircuitBreakerSubscriber";
 export type { CircuitState, CircuitBreakerSubscriberOptions } from "./CircuitBreakerSubscriber";
+
+export { RateLimitSubscriber } from "./RateLimitSubscriber";
+export type { RateLimitSubscriberOptions } from "./RateLimitSubscriber";

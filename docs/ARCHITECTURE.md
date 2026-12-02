@@ -50,6 +50,7 @@ src/
 │   ├── AuthSubscriber.ts
 │   ├── LoggerSubscriber.ts
 │   ├── CacheSubscriber.ts
+│   ├── DeduplicationSubscriber.ts
 │   ├── CircuitBreakerSubscriber.ts
 │   ├── MockResponseSubscriber.ts
 │   └── index.ts
@@ -260,11 +261,12 @@ Subscribers are plain classes implementing `EventSubscriberInterface` (from `@wl
 | `LoggerSubscriber` | `REQUEST`, `BEFORE_SEND`, `TERMINATE` | 1000 / −1000 / −1000 | Logs one line in and one out |
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 | `setUrl()` against the base URI; merges default headers |
 | `CacheSubscriber` | `REQUEST`, `RESPONSE` | 10 / −10 | `resolve(response)` on a hit (short-circuits the fetch); stores on the way back |
+| `DeduplicationSubscriber` | `REQUEST`, `TERMINATE` | 8 / 100 | Followers `resolve()` with the leader's outcome: one network call for identical concurrent GETs |
 | `CircuitBreakerSubscriber` | `REQUEST`, `RESPONSE`, `ERROR`, `TERMINATE` | 5 | `reject(CircuitOpenError)` while a circuit is open |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 | Adds the authentication header |
 | `MockResponseSubscriber` | `REQUEST` | 0 | `resolve(response)` with a canned response (tests only) |
 
-Priorities matter: scoping runs first so the others see the final URL, and the cache runs before the circuit breaker so a cached response is still served while a circuit is open.
+Priorities matter: scoping runs first so the others see the final URL, and the cache runs before deduplication and the circuit breaker, so a cached response is served first, and followers of a merged request never count against a circuit.
 
 A **retry strategy** is not an event: it is a small object passed as an option (`retryStrategy`). It lives inside `safeFetch`'s retry loop, which has no dispatcher by design. Its interface has two methods, `shouldRetry` and `getDelay`, modelled on Symfony's `RetryStrategyInterface`.
 

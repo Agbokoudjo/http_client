@@ -47,7 +47,7 @@ The native `fetch()` is a low-level primitive. Using it directly in production a
 - **ESM and CommonJS** — `import` and `require()` are both supported, with matching typings
 - **Redirect-aware parsing** — detects auth/session redirects before they crash your JSON parsing
 - **Retry strategies** — `GenericRetryStrategy` (exponential back-off, jitter, `Retry-After`) or your own `RetryStrategyInterface`
-- **Opt-in subscribers** — `ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `CircuitBreakerSubscriber`, `MockResponseSubscriber` (for tests): ready to use, never registered for you
+- **Opt-in subscribers** — `ScopingSubscriber`, `AuthSubscriber`, `LoggerSubscriber`, `CacheSubscriber`, `DeduplicationSubscriber`, `CircuitBreakerSubscriber`, `MockResponseSubscriber` (for tests): ready to use, never registered for you
 
 ---
 
@@ -64,7 +64,7 @@ The documentation is split across several focused files:
 | **[docs/EXAMPLES.md](./docs/EXAMPLES.md)** | Integration examples: Vanilla JS, React, Angular, Vue, Node.js, PHP, Python |
 | **[docs/ERROR_HANDLING.md](./docs/ERROR_HANDLING.md)** | Error handling guide — BadResponseHttp, HttpFetchError, FetchErrorTranslator |
 | **[docs/safeFetch.md](./docs/safeFetch.md)** | `safeFetch` in depth — options, retry, timeout, retry strategies |
-| **[docs/SUBSCRIBERS.md](./docs/SUBSCRIBERS.md)** | Ready-made opt-in subscribers: scoping, auth, logger, cache, circuit breaker, mock responses |
+| **[docs/SUBSCRIBERS.md](./docs/SUBSCRIBERS.md)** | Ready-made opt-in subscribers: scoping, auth, logger, cache, deduplication, circuit breaker, mock responses |
 | **[CHANGELOG.md](./CHANGELOG.md)** | Release notes and migration guide |
 
 ---

@@ -472,6 +472,7 @@ Ready-made event subscribers, **opt-in**: the library never instantiates or regi
 | `AuthSubscriber` | Authentication header | `token`, `header`, `scheme`, `origins` |
 | `LoggerSubscriber` | One log line in, one out (no headers, no body) | logger (`console` by default) |
 | `CacheSubscriber` | Response cache for `GET` | `storage`, `ttlMs`, `keyGenerator`, `respectCacheControl` |
+| `DeduplicationSubscriber` | Merges identical concurrent `GET` requests into one network call | `methods`, `keyGenerator` |
 | `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | `failureThreshold`, `resetTimeoutMs`, `keyGenerator` |
 | `MockResponseSubscriber` | Canned responses without network, for tests | routes `{ method, url, response, times }`, `onUnmatched` |
 

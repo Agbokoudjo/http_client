@@ -242,6 +242,39 @@ Helpers: `getCalls()` (every request seen, in order), `getUnusedRoutes()` (mocks
 
 ---
 
+## `DeduplicationSubscriber` — one network call for identical concurrent requests
+
+While a `GET` is in flight, an identical request does not go to the network: it waits for the first one and receives the same result. This is typical in React, when several components load the same data at the same moment.
+
+```typescript
+import { DeduplicationSubscriber } from '@wlindabla/http_client';
+
+dispatcher.addSubscriber(new DeduplicationSubscriber());
+
+// Three components ask for the same URL at the same time → ONE call on the network
+const [a, b, c] = await Promise.all([
+  new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(),
+  new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(),
+  new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(),
+]);
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `methods` | `string[]` | `['GET', 'HEAD']` | Methods that are merged (safe methods only) |
+| `keyGenerator` | `(ctx) => string` | `"METHOD url"` | Identity of a request (`ctx` = `{ method, url, headers }`) |
+| `priority` | `number` | `8` | `REQUEST` priority |
+
+- **Nothing is kept afterwards.** Once the call ends, the next one goes to the network again. Keeping a response for later is the job of `CacheSubscriber`; the two work together (cache first, then deduplication).
+- **The first request is the leader, the others are followers.** Followers share the leader's outcome: the response, or the error.
+- **Cancelling the leader does not cancel the followers**: one of them takes over and makes the call.
+- **A follower cancelled while waiting** is rejected as cancelled when the leader ends. A `signal` you pass explicitly interrupts the wait at once.
+- **Followers receive the same response object**: treat `response.data` as read-only.
+- **Different users: set `keyGenerator`.** As with the cache, the default key ignores who is asking. If the response depends on the user or language, include it, or a response can be shared between users.
+- `subscriber.pending` gives the number of distinct requests currently in flight.
+
+---
+
 ## Writing your own
 
 ```typescript
@@ -269,6 +302,7 @@ Higher runs first.
 | `LoggerSubscriber` | `REQUEST` (start timer) | 1000 |
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
 | `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
+| `DeduplicationSubscriber` | `REQUEST` / `TERMINATE` | 8 / 100 |
 | `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
 | `MockResponseSubscriber` | `REQUEST` | 0 (after all the others, so they see the request first) |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |

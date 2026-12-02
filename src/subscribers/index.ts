@@ -14,3 +14,6 @@ export { MockResponseSubscriber } from "./MockResponseSubscriber";
 export type {
     MockResponse, MockCall, MockResponder, MockRoute, MockResponseSubscriberOptions
 } from "./MockResponseSubscriber";
+
+export { DeduplicationSubscriber } from "./DeduplicationSubscriber";
+export type { DeduplicationSubscriberOptions, DeduplicationKeyContext } from "./DeduplicationSubscriber";

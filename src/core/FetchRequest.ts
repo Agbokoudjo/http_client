@@ -19,7 +19,8 @@ import {
     RequestType,
     HttpMethod,
     RetryContext,
-    RetryReason
+    RetryReason,
+    RetryStrategyInterface
 } from "../types";
 
 import {
@@ -168,9 +169,9 @@ export class FetchRequest implements FetchRequestInterface {
             this._resolveRequestPromise = resolve;
             this._rejectRequestPromise = reject;
         });
-        // cancel() peut rejeter cette promesse alors que personne ne l'attend
-        // (REQUEST sans preventDefault) : on évite l'unhandledRejection.
-        // Le `await requestInterception` plus bas rejette toujours normalement.
+        // cancel() may reject this promise when no one is listening for it
+        // (REQUEST without preventDefault): this avoids an unhandledRejection. 
+        // The `await requestInterception` further down still rejects in the standard way.
         requestInterception.catch(() => { });
 
         const event = await this.eventDispatcher.dispatchAsync(
@@ -464,26 +465,6 @@ export async function safeFetch<K extends HttpResponseType = "json">(
     const retryStrategy = fetchRequestOptions.retryStrategy;
     const onRetry = fetchRequestOptions.onRetry;
 
-    /**
-     * Returns the delay (ms) before the next attempt, or null when the failure must not be retried.
-     * Without a strategy the historical rules apply; with one, the strategy alone decides.
-     */
-    const planRetry = (context: RetryContext): number | null => {
-        if (retryStrategy) {
-            return retryStrategy.shouldRetry(context)
-                ? Math.max(0, retryStrategy.getDelay(context))
-                : null;
-        }
-        const n = context.attempt;
-        switch (context.reason) {
-            case 'status':
-                return isServerError(context.response!.status) && retryOnStatusCode ? 500 * n : null;
-            case 'timeout': return 0;
-            case 'network': return 1000 * n;
-            default: return 500 * n;
-        }
-    };
-
     const wait = async (context: RetryContext, delay: number): Promise<void> => {
         if (onRetry) {
             try { await onRetry({ ...context, delay }); } catch { /* a logging hook must not break the request */ }
@@ -518,7 +499,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
 
             if (isErrror) {
                 const context: RetryContext = { ...base, reason: 'status', response };
-                const delay = isLastAttempt ? null : planRetry(context);
+                const delay = isLastAttempt ? null : planRetry(context,retryStrategy,retryOnStatusCode);
 
                 if (delay === null) {
                     return await parseHttpErrorResponse(response);
@@ -553,7 +534,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
                 ? 'timeout'
                 : isNetworkError(error) ? 'network' : 'error';
             const context: RetryContext = { ...base, reason, error };
-            const delay = isLastAttempt ? null : planRetry(context);
+            const delay = isLastAttempt ? null : planRetry(context,retryStrategy,retryOnStatusCode);
 
             if (delay === null) {
                 if (reason === 'timeout') {
@@ -579,6 +560,30 @@ export async function safeFetch<K extends HttpResponseType = "json">(
 
     throw new HttpFetchError("Unexpected fallthrough in httpFetchHandler", url);
 }
+
+/**
+ * Returns the delay (ms) before the next attempt, or null when the failure must not be retried.
+ * Without a strategy the historical rules apply; with one, the strategy alone decides.
+ */
+const planRetry = (
+    context: RetryContext,
+    retryStrategy:RetryStrategyInterface|undefined,
+    retryOnStatusCode:boolean): number | null => {
+
+    if (retryStrategy) {
+        return retryStrategy.shouldRetry(context)
+            ? Math.max(0, retryStrategy.getDelay(context))
+            : null;
+    }
+    const n = context.attempt;
+    switch (context.reason) {
+        case 'status':
+            return isServerError(context.response!.status) && retryOnStatusCode ? 500 * n : null;
+        case 'timeout': return 0;
+        case 'network': return 1000 * n;
+        default: return 500 * n;
+    }
+};
 
 /** Sleeps `ms`, waking up early when `signal` is aborted (the next fetch then fails as cancelled). */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

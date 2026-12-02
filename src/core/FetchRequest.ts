@@ -53,7 +53,7 @@ import {
 import { DefaultFetchDelegate } from './DefaultFetchDelegate';
 
 import { HttpRedirectResponseError } from "../exceptions";
-
+ 
 /**
  * Provides flexible methods for requesting HTTP resources synchronously or asynchronously.
  *

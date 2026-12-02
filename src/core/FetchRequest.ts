@@ -84,12 +84,11 @@ export class FetchRequest implements FetchRequestInterface {
 
         this.fetchDelegate.prepareRequest(this);
 
-        const requestEvent = await this.dispatchRequestEvent(); // Phase 1: REQUEST - Allows interception before sending
-
         let fetchResponse: FetchResponseInterface;
         let error: Error | null = null;
 
         try {
+            const requestEvent = await this.dispatchRequestEvent(); // Phase 1: REQUEST - Allows interception before sending
             this.fetchDelegate.requestStarted(this);
             
              if (requestEvent.getUrl() !== this._fetchRequestOptions.url) {
@@ -150,14 +149,14 @@ export class FetchRequest implements FetchRequestInterface {
     }
 
     set headers(value: HeadersInit) {
-        this.fetchRequestOptions.headers = value;
+        this._fetchRequestOptions.headers = value;          
     }
 
-    get method():HttpMethod {
-        return this.fetchRequestOptions.methodSend ?? "GET"
+    get method(): HttpMethod {
+        return this._fetchRequestOptions.methodSend ?? "GET"   
     }
-
-    get url(): string | URL { return this.fetchRequestOptions.url; }
+    
+    get url(): string | URL { return this._fetchRequestOptions.url; }  
 
     /**
       * Phase 1: REQUEST Event
@@ -173,7 +172,7 @@ export class FetchRequest implements FetchRequestInterface {
         // The `await requestInterception` further down still rejects in the standard way.
         requestInterception.catch(() => { });
 
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchRequestEvent(
                 this,
                 this._fetchRequestOptions.url,
@@ -204,7 +203,7 @@ export class FetchRequest implements FetchRequestInterface {
      * modify fetch options, they cannot short-circuit the request via resolve()/reject().
      */
     private async dispatchBeforeSendEvent(): Promise<FetchBeforeSendEvent> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchBeforeSendEvent(       
                 this,
                 this._fetchRequestOptions.url,
@@ -229,7 +228,7 @@ export class FetchRequest implements FetchRequestInterface {
     private async dispatchResponseEvent(
         fetchResponse: FetchResponseInterface
     ): Promise<FetchResponseInterface> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchResponseEvent(
                 this,
                 fetchResponse,
@@ -263,7 +262,7 @@ export class FetchRequest implements FetchRequestInterface {
      * Phase 4: ERROR Event
      */
     private async dispatchErrorEvent(error: Error): Promise<FetchRequestErrorEvent> {
-        const event = this.eventDispatcher.dispatch(
+        const event = await this.eventDispatcher.dispatchAsync(
             new FetchRequestErrorEvent(
                 this,
                 error,
@@ -281,20 +280,25 @@ export class FetchRequest implements FetchRequestInterface {
     /**
      * Phase 5: TERMINATE Event
      */
-    private dispatchTerminateEvent(
+    private async dispatchTerminateEvent(
         response: FetchResponseInterface | null,
         error: Error | null
-    ): void {
-        this.eventDispatcher.dispatch(
-            new TerminateEvent(
-                this,
-                response,
-                error,
-                this.requestType,
-                this.eventTarget
-            ),
-            HttpClientEvents.TERMINATE
-        );
+    ): Promise<void> {
+        try {
+            await this.eventDispatcher.dispatchAsync(
+                new TerminateEvent(
+                    this,
+                    response,
+                    error,
+                    this.requestType,
+                    this.eventTarget
+                 ),
+                HttpClientEvents.TERMINATE
+            );
+        } catch {
+            // TERMINATE executes when the result is already finalized: a failing listener
+            // must not replace the original response or the original error.
+        }
     }
 
     /**

@@ -139,6 +139,55 @@ A storage that throws never breaks a request: the error is ignored and the reque
 
 ---
 
+## `CircuitBreakerSubscriber` — stop calling a server that is down
+
+After several failures on a host, calls to it are refused **immediately** (no network, no waiting for a timeout) for a while, then one trial call checks whether it is back. Like Symfony's circuit-breaker components, it protects both your users (fast failure) and the struggling server (no extra load).
+
+```
+closed ──N consecutive failures──▶ open ──resetTimeoutMs──▶ half-open ──trial OK──▶ closed
+                                     ▲                          │
+                                     └──────trial fails─────────┘
+```
+
+```typescript
+import { CircuitBreakerSubscriber, CircuitOpenError } from '@wlindabla/http_client';
+
+const breaker = new CircuitBreakerSubscriber({
+  failureThreshold: 5,        // 5 failures in a row open the circuit
+  resetTimeoutMs: 30_000,     // then wait 30 s before one trial call
+  onStateChange: (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),
+});
+dispatcher.addSubscriber(breaker);
+
+try {
+  await new FetchRequest(undefined, dispatcher, { url: 'https://api.example.com/users' }).handle();
+} catch (error) {
+  if (error instanceof CircuitOpenError) {
+    showOfflineBanner(error.retryAfterMs);   // nothing was sent
+  }
+}
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `failureThreshold` | `number` | `5` | Consecutive failures that open the circuit |
+| `resetTimeoutMs` | `number` | `30000` | Time spent open before the trial call |
+| `isFailureStatus` | `(status) => boolean` | `status >= 500` | Which responses count as failures |
+| `keyGenerator` | `(url) => string` | URL origin | Circuit identity (default: one per host) |
+| `onStateChange` | `(key, from, to) => void` | — | Observer for logs and metrics; its errors are ignored |
+| `priority` | `number` | `5` | `REQUEST` priority |
+
+- **Counted as failures:** responses matching `isFailureStatus` (5xx by default), timeouts and network errors.
+- **Not counted:** 4xx responses, a cancellation by the caller, errors raised by other listeners.
+- **A success resets the counter**, so only *consecutive* failures open the circuit.
+- **Retries happen inside one call** (`retryCount`): the breaker sees the final result of the call, not each attempt.
+- **Cache first:** with `CacheSubscriber` (priority 10) a cached response is still served while the circuit is open.
+- `CircuitOpenError` extends `HttpFetchError` (`circuitKey`, `retryAfterMs`), so existing `catch` blocks keep working.
+- `breaker.getState(key)` returns `'closed' | 'open' | 'half-open'`; `breaker.reset(key)` closes a circuit by hand.
+- The state lives in the subscriber instance, in memory: one instance per client, shared between its requests.
+
+---
+
 ## Writing your own
 
 ```typescript
@@ -166,5 +215,6 @@ Higher runs first.
 | `LoggerSubscriber` | `REQUEST` (start timer) | 1000 |
 | `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
 | `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
+| `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
 | `AuthSubscriber` | `BEFORE_SEND` | 50 |
 | `LoggerSubscriber` | `BEFORE_SEND`, `TERMINATE` | −1000 (last: logs the final URL) |

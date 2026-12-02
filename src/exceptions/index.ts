@@ -10,8 +10,43 @@
  * For more information, please feel free to contact the author.
  */
 
-// src/exceptions/BadResponseHttp.ts
+interface HttpFetchErrorOptions {
+    attempt?: number;
+    responseStatus?: number;
+    responseBody?: any;
+    cause?: unknown;
+}
 
+export class HttpFetchError extends Error {
+    private __url: string | URL | Request;
+    public readonly attempt?: number;
+    public readonly responseStatus?: number;
+    public readonly responseBody?: any;
+    
+    constructor(message: string, url: string | URL | Request, options?: HttpFetchErrorOptions) {
+        super(message);
+        this.name = 'HttpFetchError';
+        this.__url = url;
+        this.attempt = options?.attempt;
+        this.responseStatus = options?.responseStatus;
+        this.responseBody = options?.responseBody;
+        this.cause = options?.cause;
+        Object.setPrototypeOf(this, HttpFetchError.prototype);
+    }
+
+    public get url(): string | URL | Request { return this.__url; }
+}
+
+/** Thrown (through the ERROR phase) when a call is refused because the circuit is open. */
+export class CircuitOpenError extends HttpFetchError {
+    constructor(url: string, public readonly circuitKey: string, public readonly retryAfterMs: number) {
+        super(`Circuit open for "${circuitKey}": request not sent (retry in ${Math.ceil(retryAfterMs / 1000)}s)`, url);
+        this.name = 'CircuitOpenError';
+        Object.setPrototypeOf(this, CircuitOpenError.prototype);
+    }
+}
+
+// src/exceptions/BadResponseHttp.ts
 /**
  * Represents the serialized form of a {@link BadResponseHttp} exception,
  * suitable for logging, JSON transport, or structured error reporting.

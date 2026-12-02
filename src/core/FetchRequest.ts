@@ -52,7 +52,7 @@ import {
  } from "../events";
 import { DefaultFetchDelegate } from "./DefaultFetchDelegate";
 
-import { HttpRedirectResponseError } from "../exceptions";
+import { HttpRedirectResponseError,HttpFetchError } from "../exceptions";
 
 /**
  * Provides flexible methods for requesting HTTP resources synchronously or asynchronously.
@@ -614,31 +614,4 @@ function isNetworkError(error: unknown): boolean {
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code && NETWORK_ERROR_CODES.has(code)) return true;
     return error instanceof TypeError && NETWORK_ERROR_MESSAGE.test(error.message);
-}
-
-interface HttpFetchErrorOptions {
-    attempt?: number;
-    responseStatus?: number;
-    responseBody?: any;
-    cause?: unknown;
-}
-
-export class HttpFetchError extends Error {
-    private __url: string | URL | Request;
-    public readonly attempt?: number;
-    public readonly responseStatus?: number;
-    public readonly responseBody?: any;
-    
-    constructor(message: string, url: string | URL | Request, options?: HttpFetchErrorOptions) {
-        super(message);
-        this.name = 'HttpFetchError';
-        this.__url = url;
-        this.attempt = options?.attempt;
-        this.responseStatus = options?.responseStatus;
-        this.responseBody = options?.responseBody;
-        this.cause = options?.cause;
-        Object.setPrototypeOf(this, HttpFetchError.prototype);
-    }
-
-    public get url(): string | URL | Request { return this.__url; }
 }

@@ -26,13 +26,14 @@ Several fixes **change observable behavior**: read the migration notes first.
 ### Added
 
 - `retryMethods` option (`FetchRequestOptions` / `safeFetch`): HTTP methods allowed to be retried. Defaults to `GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`.
+- `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
+- `onRetry` option: callback called before each new attempt (attempt, reason, delay).
+- `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
+- Opt-in ready-made subscribers, never instantiated by the library: `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list), `LoggerSubscriber`. See `docs/SUBSCRIBERS.md`.
 - `DefaultFetchDelegate`: silent no-op delegate, now exported from the package entry point.
 - `EventEmitterLike`: small structural type replacing the `node:events` import in `EventTargetRequest.instance`.
 - Regression test suite (`tests/regression`), a `mock-fetch` test helper, and package hygiene tests.
 - `CHANGELOG.md` is now shipped with the package.
-- `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
-- `onRetry` option: callback called before each new attempt (attempt, reason, delay).
-- `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
 
 ### Fixed
 
@@ -42,8 +43,8 @@ Several fixes **change observable behavior**: read the migration notes first.
   - Network failures under Node (`TypeError: fetch failed`, `error.cause.code` such as `ECONNREFUSED`) were reported as "Unexpected error". They are now classified as network errors.
 - **Cancellation**
   - `FetchRequest.cancel()` and a caller-supplied `signal` did not abort the in-flight request: `safeFetch` replaced the signal with its own timeout controller. All signals are now combined on every attempt, with no dependency on `AbortSignal.any`.
-  - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
   - Cancelling during the wait between two attempts now wakes up at once instead of finishing the sleep.
+  - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
   - `cancel()` could raise an `unhandledRejection` when no `REQUEST` listener had called `preventDefault()`.
 - **Events**
   - `async` listeners were not awaited and their errors were swallowed (see migration notes).
@@ -51,6 +52,10 @@ Several fixes **change observable behavior**: read the migration notes first.
   - `TerminateEvent#getResponse()` returned `undefined` instead of `null` when there was no response.
   - `FetchRequest#url`, `FetchRequest#method` and the `headers` setter threw because they read an options object that had no getter. Any listener calling `event.getRequest().url` failed silently.
   - `event.resolve()` / `event.reject()` did not short-circuit as documented in `EVENTS.md` and `ARCHITECTURE.md`.
+- **BEFORE_SEND**
+  - `event.setUrl()` had no effect: the request was still sent to the original URL.
+  - Adding any header with `mergeFetchOptions({ headers })` dropped the default headers, so a `POST` with `data` was sent as `text/plain` instead of `application/json`. Listeners now start from the headers that will really be sent.
+  - `mergeFetchOptions` lost headers given as a `Headers` instance or as tuples.
 - **Packaging**
   - `RequestType` and `EventTargetType` were not exported at runtime from the main entry (`export type *` hid them).
   - The CommonJS build was unusable: `"type": "module"` made Node read the CJS `.js` files as ESM.
@@ -73,9 +78,9 @@ Several fixes **change observable behavior**: read the migration notes first.
 
 ### Changed
 
+- A retried response now has its body cancelled, which frees the connection while waiting.
 - `TERMINATE` listeners are awaited, but their errors are ignored: the outcome is already settled and must not be replaced.
 - The `@wlindabla/event_dispatcher` dependency range stays `^1.2.2` (`dispatchAsync` has been available since 1.2.2).
-- A retried response now has its body cancelled, which frees the connection while waiting.
 
 ### Deprecated
 

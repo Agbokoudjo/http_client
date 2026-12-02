@@ -209,20 +209,25 @@ export class FetchRequest implements FetchRequestInterface {
      * modify fetch options, they cannot short-circuit the request via resolve()/reject().
      */
     private async dispatchBeforeSendEvent(): Promise<FetchBeforeSendEvent> {
+        const originalUrl = this._fetchRequestOptions.url;
         const event = await this.eventDispatcher.dispatchAsync(
-            new FetchBeforeSendEvent(       
+            new FetchBeforeSendEvent(
                 this,
-                this._fetchRequestOptions.url,
-                this._fetchRequestOptions,
+                originalUrl,
+                // Listeners must see (and merge into) the headers that will really be sent.
+                { ...this._fetchRequestOptions, headers: this._fetchRequestOptions.headers ?? DEFAULT_HEADERS },
                 this.requestType,
                 this.eventTarget
             ),
             HttpClientEvents.BEFORE_SEND
         );
 
+        const options = event.getFetchOptions();
         this._fetchRequestOptions = {
             ...this._fetchRequestOptions,
-            ...event.getFetchOptions()
+            ...options,
+            // setUrl() wins over the url carried by the options.
+            url: event.getUrl() !== originalUrl ? event.getUrl() : options.url,
         };
 
         return event;
@@ -411,11 +416,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         url,
         methodSend = "GET",
         data = null,
-        headers = {
-            'Accept': "application/json",
-            "Content-Type": "application/json",
-            "X-Requested-With": "XMLHttpRequest",
-        },
+        headers = DEFAULT_HEADERS,
         timeout = 45000,
         retryCount = 3,
         responseType = 'json' as K,
@@ -588,6 +589,13 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
         signal?.addEventListener('abort', done, { once: true });
     });
 }
+
+/** Headers used when the caller does not provide any. */
+const DEFAULT_HEADERS: Record<string, string> = {
+    'Accept': "application/json",
+    "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+};
 
 /** Methods retried by default: the ones that are safe to replay. */
 const DEFAULT_RETRY_METHODS: HttpMethod[] = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];

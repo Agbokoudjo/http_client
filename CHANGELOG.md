@@ -3,14 +3,14 @@
 All notable changes to `@wlindabla/http_client` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.1.0] - Unreleased
+## [3.0.0] - Unreleased
 
-This release fixes a series of defects found by a systematic review and now covered by regression tests.
-Several fixes **change observable behavior**: read the migration notes first.
+This release fixes a series of defects found by a systematic review, now covered by regression tests, and adds retry strategies and opt-in subscribers.
+Several fixes **change observable behavior**, which is why this is a major version: read the breaking changes first.
 
-### Migration notes
+### Breaking changes and migration
 
-| What you may rely on | Before (2.0.0) | Now (2.1.0) | To get the old behavior |
+| What you may rely on | Before (2.x) | Now (3.0.0) | To get the old behavior |
 |---|---|---|---|
 | `retryCount: 0` or `1` | Silently raised to **3** attempts | Exactly **1** attempt | `retryCount: 3` |
 | Retrying `POST` / `PATCH` (5xx, timeout, network error) | Replayed up to `retryCount` times | **Single attempt** (replaying may duplicate side effects) | `retryMethods: ['GET', 'POST', …]` |
@@ -26,6 +26,11 @@ Several fixes **change observable behavior**: read the migration notes first.
 ### Added
 
 - `retryMethods` option (`FetchRequestOptions` / `safeFetch`): HTTP methods allowed to be retried. Defaults to `GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`.
+- `retryStrategy` option and `GenericRetryStrategy` (Symfony-style): exponential back-off with jitter, `Retry-After` support, configurable status codes (429 included), `maxDelayMs`. Without a strategy the previous behavior is unchanged.
+- `onRetry` option: callback called before each new attempt (attempt, reason, delay).
+- `RetryStrategyInterface`, `RetryContext`, `RetryReason` types, and `parseRetryAfter()` helper.
+- Opt-in ready-made subscribers, never instantiated by the library:  `ScopingSubscriber` (base URI + default headers), `AuthSubscriber` (token header, optional origin allow-list),  `LoggerSubscriber`, `CacheSubscriber` (GET cache, TTL, `Cache-Control`, invalidation on writes, pluggable `CacheStorageInterface`, `MemoryCacheStorage`), `CircuitBreakerSubscriber` (per-host circuit with closed/open/half-open states, `CircuitOpenError`), `MockResponseSubscriber` (canned responses without network, to test code that uses the library). See `docs/SUBSCRIBERS.md`.
+
 - `DefaultFetchDelegate`: silent no-op delegate, now exported from the package entry point.
 - `EventEmitterLike`: small structural type replacing the `node:events` import in `EventTargetRequest.instance`.
 - Regression test suite (`tests/regression`), a `mock-fetch` test helper, and package hygiene tests.
@@ -39,14 +44,21 @@ Several fixes **change observable behavior**: read the migration notes first.
   - Network failures under Node (`TypeError: fetch failed`, `error.cause.code` such as `ECONNREFUSED`) were reported as "Unexpected error". They are now classified as network errors.
 - **Cancellation**
   - `FetchRequest.cancel()` and a caller-supplied `signal` did not abort the in-flight request: `safeFetch` replaced the signal with its own timeout controller. All signals are now combined on every attempt, with no dependency on `AbortSignal.any`.
+  - Cancelling during the wait between two attempts now wakes up at once instead of finishing the sleep.
   - A cancellation is never retried and throws `HttpFetchError("Request was cancelled by user")`.
   - `cancel()` could raise an `unhandledRejection` when no `REQUEST` listener had called `preventDefault()`.
 - **Events**
-  - `async` listeners were not awaited and their errors were swallowed (see migration notes).
+  - `async` listeners were not awaited and their errors were swallowed see breaking changes.
   - Errors thrown in a `REQUEST` listener now go through `ERROR` and `TERMINATE` like every other phase.
   - `TerminateEvent#getResponse()` returned `undefined` instead of `null` when there was no response.
   - `FetchRequest#url`, `FetchRequest#method` and the `headers` setter threw because they read an options object that had no getter. Any listener calling `event.getRequest().url` failed silently.
   - `event.resolve()` / `event.reject()` did not short-circuit as documented in `EVENTS.md` and `ARCHITECTURE.md`.
+- **BEFORE_SEND**
+  - `event.setUrl()` had no effect: the request was still sent to the original URL.
+  - Adding any header with `mergeFetchOptions({ headers })` dropped the default headers, so a `POST` with `data` was sent as `text/plain` instead of `application/json`. Listeners now start from the headers that will really be sent.
+  - `mergeFetchOptions` lost headers given as a `Headers` instance or as tuples.
+- **Responses**
+  - An empty `200` body with a JSON content type but no `Content-Length` (chunked transfer, proxies) made `safeFetch` fail with `Unexpected end of JSON input`. It now returns an empty `data`, like the `Content-Length: 0` and `204` cases. A non-empty invalid JSON body still fails.
 - **Packaging**
   - `RequestType` and `EventTargetType` were not exported at runtime from the main entry (`export type *` hid them).
   - The CommonJS build was unusable: `"type": "module"` made Node read the CJS `.js` files as ESM.
@@ -69,6 +81,7 @@ Several fixes **change observable behavior**: read the migration notes first.
 
 ### Changed
 
+- A retried response now has its body cancelled, which frees the connection while waiting.
 - `TERMINATE` listeners are awaited, but their errors are ignored: the outcome is already settled and must not be replaced.
 - The `@wlindabla/event_dispatcher` dependency range stays `^1.2.2` (`dispatchAsync` has been available since 1.2.2).
 
@@ -81,6 +94,6 @@ Several fixes **change observable behavior**: read the migration notes first.
 - `'TRACE'` and `'CONNECT'` from `HttpMethod`: `fetch` throws `TypeError` for both.
 - The `prepare`, `build:types` and `type-check` scripts (duplicates or unused).
 
-## [2.0.0] - 2026-07-26 
+## [2.0.0] - 2026-07-26
 
 Baseline of this changelog. Changes of the 1.x releases (1.0.0 to 1.2.4) are not documented here.

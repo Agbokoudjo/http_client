@@ -1660,3 +1660,102 @@ For issues, feature requests, or questions:
 **Last Updated:** December 2025  
 **Documentation Version:** 2.4.0  
 **Status:** Production Ready ✅
+
+---
+
+## Custom retry strategy (`retryStrategy`, `onRetry`)
+
+By default `safeFetch` applies fixed rules (see [Retry logic](#5-retry-loop-execution) above). Pass a `retryStrategy` to take control, as with Symfony's `RetryableHttpClient`.
+
+```typescript
+import { safeFetch, GenericRetryStrategy } from '@wlindabla/http_client';
+
+await safeFetch({
+  url,
+  retryCount: 5, // maximum number of attempts, the first one included
+  retryStrategy: new GenericRetryStrategy({
+    delayMs: 500,
+    maxDelayMs: 10_000,
+    statusCodes: [429, 502, 503, 504],
+  }),
+  onRetry: ({ attempt, reason, delay }) =>
+    console.warn(`retry #${attempt} (${reason}) in ${delay} ms`),
+});
+```
+
+With these values the waits are 500 ms, 1 s, 2 s, 4 s (±10 % jitter), never more than 10 s. A `Retry-After` header sent by the server takes precedence over the computed delay.
+
+### How it works
+
+- With a strategy, **it alone decides** whether a failure is retried: status codes, timeouts, network errors and unexpected errors. `retryOnStatusCode` is ignored.
+- Without a strategy, nothing changes: the built-in rules and delays described above apply.
+- These rules still apply with a strategy:
+  - `retryCount` is the maximum number of attempts;
+  - `retryMethods` is respected, so `POST` and `PATCH` get a single attempt unless you list them;
+  - a cancellation (`cancel()` or your own `signal`) is never retried, and it interrupts the wait at once.
+- When the last attempt fails, you get the same result as without a strategy: the error response for a status code, or an `HttpFetchError` for a timeout or network error.
+
+### `GenericRetryStrategy` options
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `statusCodes` | `number[]` | `[423, 425, 429, 500, 502, 503, 504, 507, 510]` | Status codes that trigger a retry |
+| `delayMs` | `number` | `1000` | Delay before the first retry (ms) |
+| `multiplier` | `number` | `2` | Each retry waits `multiplier` times longer than the previous one |
+| `maxDelayMs` | `number` | `0` | Upper bound of a delay (ms); `0` = no limit |
+| `jitter` | `number` | `0.1` | Random variation of the delay, from `0` (none) to `1` (±100 %) |
+| `respectRetryAfter` | `boolean` | `true` | Honour `Retry-After` (seconds or HTTP date), capped by `maxDelayMs`, without jitter |
+| `retryOnError` | `boolean` | `true` | Retry timeouts, network errors and unexpected errors |
+| `random` | `() => number` | `Math.random` | Random source, injectable for tests |
+
+### `onRetry`
+
+Called before waiting for the next attempt, with the context and the delay:
+
+```typescript
+onRetry: ({ attempt, maxAttempts, reason, url, method, response, error, delay }) => { /* … */ }
+```
+
+| Field | Description |
+|---|---|
+| `attempt` | Number of the attempt that just failed (starts at 1) |
+| `maxAttempts` | Maximum number of attempts |
+| `reason` | `'status'`, `'timeout'`, `'network'` or `'error'` |
+| `url`, `method` | The request |
+| `response` | Present when `reason === 'status'` (body not consumed) |
+| `error` | Present for the other reasons |
+| `delay` | Milliseconds about to be waited |
+
+An error thrown inside `onRetry` is ignored: a logging hook must not break the request.
+
+### Writing your own strategy
+
+Implement two methods; delays are in milliseconds.
+
+```typescript
+import type { RetryStrategyInterface, RetryContext } from '@wlindabla/http_client';
+
+// Retry only 503, and always wait 2 s
+class Only503 implements RetryStrategyInterface {
+  shouldRetry(context: RetryContext): boolean {
+    return context.reason === 'status' && context.response?.status === 503;
+  }
+  getDelay(): number {
+    return 2000;
+  }
+}
+
+await safeFetch({ url, retryCount: 3, retryStrategy: new Only503() });
+```
+
+### With `FetchRequest`
+
+`retryStrategy` and `onRetry` are ordinary request options, so they work the same way through the event-driven client:
+
+```typescript
+new FetchRequest(undefined, dispatcher, {
+  url,
+  retryCount: 4,
+  retryStrategy: new GenericRetryStrategy({ delayMs: 300 }),
+});
+```

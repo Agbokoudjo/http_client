@@ -10,14 +10,16 @@
  * For more information, please feel free to contact the author.
  */
 
-//src/core/FetchRequest.ts
 import {
     EventTargetRequest,
     FetchRequestOptions,
     HttpResponseType,
     ResponseTypeMap,
     RequestType,
-    HttpMethod
+    HttpMethod,
+    RetryContext,
+    RetryReason,
+    RetryStrategyInterface
 } from "../types";
 
 import {
@@ -27,7 +29,6 @@ import {
 } from "../contracts";
 
 import {
-    isClientError,
     isServerError,
     mapStatusToResponseType
 } from "../utils"
@@ -51,7 +52,7 @@ import {
  } from "../events";
 import { DefaultFetchDelegate } from "./DefaultFetchDelegate";
 
-import { HttpRedirectResponseError } from "../exceptions";
+import { HttpRedirectResponseError,HttpFetchError } from "../exceptions";
 
 /**
  * Provides flexible methods for requesting HTTP resources synchronously or asynchronously.
@@ -132,7 +133,7 @@ export class FetchRequest implements FetchRequestInterface {
             return fetchResponse!;
 
         } finally {
-             await this.dispatchTerminateEvent(fetchResponse ?? null, error)  // Phase 5: TERMINATE - Always called
+            await this.dispatchTerminateEvent(fetchResponse ?? null, error)  // Phase 5: TERMINATE - Always called
             this.fetchDelegate.requestFinished(this);
         }
     }
@@ -202,7 +203,7 @@ export class FetchRequest implements FetchRequestInterface {
         return event;
     }
 
-    /**
+     /**
      * Phase 2: BEFORE_SEND Event
      * 
      * Dispatches a {@link FetchBeforeSendEvent} instead of {@link FetchRequestEvent}.
@@ -210,20 +211,25 @@ export class FetchRequest implements FetchRequestInterface {
      * modify fetch options, they cannot short-circuit the request via resolve()/reject().
      */
     private async dispatchBeforeSendEvent(): Promise<FetchBeforeSendEvent> {
+        const originalUrl = this._fetchRequestOptions.url;
         const event = await this.eventDispatcher.dispatchAsync(
-            new FetchBeforeSendEvent(       
+            new FetchBeforeSendEvent(
                 this,
-                this._fetchRequestOptions.url,
-                this._fetchRequestOptions,
+                originalUrl,
+                // Listeners must see (and merge into) the headers that will really be sent.
+                { ...this._fetchRequestOptions, headers: this._fetchRequestOptions.headers ?? DEFAULT_HEADERS },
                 this.requestType,
                 this.eventTarget
             ),
             HttpClientEvents.BEFORE_SEND
-        ) ;
+        );
 
+        const options = event.getFetchOptions();
         this._fetchRequestOptions = {
             ...this._fetchRequestOptions,
-            ...event.getFetchOptions()
+            ...options,
+            // setUrl() wins over the url carried by the options.
+            url: event.getUrl() !== originalUrl ? event.getUrl() : options.url,
         };
 
         return event;
@@ -405,160 +411,197 @@ console.log(response); // Parsed JSON response
 ---
  */
 export async function safeFetch<K extends HttpResponseType = "json">(
-    fetchRequestOptions: FetchRequestOptions
+	fetchRequestOptions: FetchRequestOptions
 ): Promise<FetchResponseInterface<ResponseTypeMap[K]>> {
+	
+	let {
+		url,
+		methodSend = "GET",
+		data = null,
+		headers = DEFAULT_HEADERS,
+		timeout = 45000,
+		retryCount = 3,
+		responseType = 'json' as K,
+		retryOnStatusCode = false,
+		retryMethods = DEFAULT_RETRY_METHODS,
+		keepalive = false
+	} = fetchRequestOptions;
+	
+	const isFormData = data instanceof FormData;
+	const headers_request: HeadersInit = { ...headers };
+	
+	if (isFormData && headers_request instanceof Object) {
+		delete (headers_request as Record<string, string>)["Content-Type"];
+	}
+	
+	if (keepalive) {
+		retryCount = 1;
+		timeout = 0;
+	}
+	
+	// retryCount = maximum number of attempts, always >= 1 (0 or 1 => a single attempt).
+	retryCount = Number.isFinite(retryCount) ? Math.max(1, Math.floor(retryCount)) : 3;
+	
+	// Only replay methods that are safe to repeat; POST/PATCH need an explicit opt-in.
+	const canRetry = retryMethods
+	.map((m) => m.toUpperCase())
+	.includes(String(methodSend).toUpperCase());
+	const maxAttempts = canRetry ? retryCount : 1;
+	
+	const fetchParams: RequestInit = {
+		...fetchRequestOptions,
+		method: methodSend,
+		headers: headers_request,
+		keepalive,
+	};
+	
+	if (data && ["POST", "PUT", "PATCH"].includes(methodSend)) {
+		fetchParams.body = isFormData ? data : JSON.stringify(data);
+	}
+	
+	// Signal fourni par l'appelant (FetchRequest.cancel() ou l'utilisateur) :
+	// il est propagé à CHAQUE tentative, en plus du timeout.
+	const userSignal = fetchRequestOptions.signal ?? undefined;
+	
+	const retryStrategy = fetchRequestOptions.retryStrategy;
+	const onRetry = fetchRequestOptions.onRetry;
+	
+	const wait = async (context: RetryContext, delay: number): Promise<void> => {
+		if (onRetry) {
+			try { await onRetry({ ...context, delay }); } catch { /* a logging hook must not break the request */ }
+		}
+		await sleep(delay, userSignal);
+	};
+	
+	for (let attempt = 0; attempt < maxAttempts; ++attempt) {
+		const controller = new AbortController();
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
+		const onUserAbort = () => controller.abort(userSignal?.reason);
+		const base = { attempt: attempt + 1, maxAttempts, url, method: String(methodSend) };
+		const isLastAttempt = attempt === maxAttempts - 1;
+		
+		if (userSignal) {
+			if (userSignal.aborted) onUserAbort();
+			else userSignal.addEventListener('abort', onUserAbort, { once: true });
+		}
+		
+		if (!keepalive && timeout > 0) {
+			timeoutId = setTimeout(() => controller.abort(), timeout);
+		}
+		fetchParams.signal = controller.signal;
+		
+		try {
+			const response = await fetch(url, fetchParams);
+			
+			if (timeoutId) clearTimeout(timeoutId);
+			
+			const statusCode = response.status;
+			const isErrror = mapStatusToResponseType(statusCode) === "error"
+			
+			if (isErrror) {
+				const context: RetryContext = { ...base, reason: 'status', response };
+				const delay = isLastAttempt ? null : planRetry(context,retryOnStatusCode,retryStrategy);
+				
+				if (delay === null) {
+					return await parseHttpErrorResponse(response);
+				}
+				
+				// Free the connection before waiting.
+				void response.body?.cancel().catch(() => { });
+				await wait(context, delay);
+				
+				continue;
+			}
+			
+			return await responseTypeHandle(responseType, response) as FetchResponseInterface<ResponseTypeMap[K]>;
+			
+		} catch (error: any) {
+			
+			if (timeoutId) clearTimeout(timeoutId);
+			
+			if (error instanceof HttpRedirectResponseError) {
+				// Retrying won't help: the server will keep redirecting
+				// (expired session/token, maintenance page, etc.). Surface
+				// it immediately with its full context intact.
+				throw error;
+			}
+			
+			if (userSignal?.aborted) {
+				// Cancellation initiated by the caller: no retry.
+				throw new HttpFetchError("Request was cancelled by user", url, { cause: error });
+			}
+			
+			const reason: RetryReason = error?.name === "AbortError"
+			? 'timeout'
+			: isNetworkError(error) ? 'network' : 'error';
+			const context: RetryContext = { ...base, reason, error };
+			const delay = isLastAttempt ? null : planRetry(context,retryOnStatusCode,retryStrategy);
+			
+			if (delay === null) {
+				if (reason === 'timeout') {
+					throw new HttpFetchError(
+						"Request timed out because the server did not respond within the specified time.",
+						url,
+						{ cause: error }
+					);
+				}
+				throw new HttpFetchError(
+					`${reason === 'network' ? 'Network' : 'Unexpected'} error after ${attempt + 1} attempts: ${error?.message}`,
+					url,
+					{ cause: error }
+				);
+			}
+			
+			await wait(context, delay);
+			continue;
+		} finally {
+			userSignal?.removeEventListener('abort', onUserAbort);
+		}
+	}
+	
+	throw new HttpFetchError("Unexpected fallthrough in safeFetch", url);
+}
 
-    let {
-        url,
-        methodSend = "GET",
-        data = null,
-        headers = {
-            'Accept': "application/json",
-            "Content-Type": "application/json",
-            "X-Requested-With": "XMLHttpRequest",
-        },
-        timeout = 45000,
-        retryCount = 3,
-        responseType = 'json' as K,
-        retryOnStatusCode = false,
-        retryMethods = DEFAULT_RETRY_METHODS,
-        keepalive = false
-    } = fetchRequestOptions;
 
-    const isFormData = data instanceof FormData;
-    const headers_request: HeadersInit = { ...headers };
+/** Headers used when the caller does not provide any. */
+const DEFAULT_HEADERS: Record<string, string> = {
+    'Accept': "application/json",
+    "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+};
 
-    if (isFormData && headers_request instanceof Object) {
-        delete (headers_request as Record<string, string>)["Content-Type"];
+/**
+ * Returns the delay (ms) before the next attempt, or null when the failure must not be retried.
+ * Without a strategy the historical rules apply; with one, the strategy alone decides.
+ */
+const planRetry = (
+    context: RetryContext,
+    retryOnStatusCode:boolean,
+    retryStrategy?: RetryStrategyInterface): number | null => {
+
+    if (retryStrategy) {
+        return retryStrategy.shouldRetry(context)
+        ? Math.max(0, retryStrategy.getDelay(context))
+        : null;
     }
-
-    if (keepalive) {
-        retryCount = 1;
-        timeout = 0;
+    const n = context.attempt;
+    switch (context.reason) {
+        case 'status':
+            return isServerError(context.response!.status) && retryOnStatusCode ? 500 * n : null;
+        case 'timeout': return 0;
+        case 'network': return 1000 * n;
+        default: return 500 * n;
     }
+};
 
-    // retryCount = nombre maximum de tentatives, toujours >= 1 (0 ou 1 => une seule tentative).
-    retryCount = Number.isFinite(retryCount) ? Math.max(1, Math.floor(retryCount)) : 3;
-
-    // Only safe methods are re-executed; POST/PATCH require an explicit opt-in.
-    const canRetry = retryMethods
-        .map((m:string) => m.toUpperCase())
-        .includes(String(methodSend).toUpperCase());
-    const maxAttempts = canRetry ? retryCount : 1;
-
-    const fetchParams: RequestInit = {
-        ...fetchRequestOptions,
-        method: methodSend,
-        headers: headers_request,
-        keepalive,
-    };
-
-    if (data && ["POST", "PUT", "PATCH"].includes(methodSend)) {
-        fetchParams.body = isFormData ? data : JSON.stringify(data);
-    }
-
-    // Signal provided by the caller (FetchRequest.cancel() or the user):
-    // it is propagated to EACH attempt, in addition to the timeout.  
-    const userSignal = fetchRequestOptions.signal ?? undefined;
-
-    for (let attempt = 0; attempt < maxAttempts; ++attempt) {
-        const controller = new AbortController();
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
-        const onUserAbort = () => controller.abort(userSignal?.reason);
-
-        if (userSignal) {
-            if (userSignal.aborted) onUserAbort();
-            else userSignal.addEventListener('abort', onUserAbort, { once: true });
-        }
-
-        if (!keepalive && timeout > 0) {
-            timeoutId = setTimeout(() => controller.abort(), timeout);
-        }
-        fetchParams.signal = controller.signal;
-
-        try {
-            const response = await fetch(url, fetchParams);
-
-            if (timeoutId) clearTimeout(timeoutId);
-
-            const statusCode = response.status;
-            const isErrror = mapStatusToResponseType(statusCode) === "error"
-
-            if (isErrror) {
-                if (isClientError(statusCode)
-                    || (isServerError(statusCode) && !retryOnStatusCode)
-                    || attempt === maxAttempts - 1) {
-                    return await parseHttpErrorResponse(response);
-                }
-
-                await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
-
-                continue;
-            }
-
-            return await responseTypeHandle(responseType, response) as FetchResponseInterface<ResponseTypeMap[K]>;
-
-        } catch (error: any) {
-
-            if (timeoutId) clearTimeout(timeoutId);
-
-            const isLastAttempt = attempt === maxAttempts - 1;
-
-             if (error instanceof HttpRedirectResponseError) {
-                // Retrying won't help: the server will keep redirecting
-                // (expired session/token, maintenance page, etc.). Surface
-                // it immediately with its full context intact.
-                throw error;
-            }
-            
-            if (userSignal?.aborted) {
-                // Cancellation initiated by the caller: no retry.
-                throw new HttpFetchError("Request was cancelled by user", url, { cause: error });
-            }
-
-            if (error.name === "AbortError") {
-                if (isLastAttempt) {
-                    throw new HttpFetchError(
-                        "Request timed out because the server did not respond within the specified time.",
-                        url,
-                        { cause: error }
-                    );
-                }
-
-            }  else if (isNetworkError(error)) {
-                if (isLastAttempt) {
-                    throw new HttpFetchError(
-                        `Network error after ${maxAttempts} attempts: ${error.message}`,
-                        url,
-                        { cause: error }
-                    );
-                }
-
-                await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
-
-                continue;
-            }
-
-            else {
-                if (isLastAttempt) {
-                    throw new HttpFetchError(
-                        `Unexpected error after ${maxAttempts} attempts: ${error.message}`,
-                        url,
-                        { cause: error }
-                    );
-                }
-
-                await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
-
-                continue;
-            }
-        }
-        finally {                                             
-            userSignal?.removeEventListener('abort', onUserAbort); //to avoid leaving a listener on a reused signal:
-        }
-    }
-
-    throw new HttpFetchError("Unexpected fallthrough in safeFetch", url);
+/** Sleeps `ms`, waking up early when `signal` is aborted (the next fetch then fails as cancelled). */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+	if (ms <= 0 || signal?.aborted) return Promise.resolve();
+	return new Promise((resolve) => {
+		const done = () => { clearTimeout(id); signal?.removeEventListener('abort', done); resolve(); };
+		const id = setTimeout(done, ms);
+		signal?.addEventListener('abort', done, { once: true });
+	});
 }
 
 /** Methods that can be re-executed by default: those that can be repeated without risk. */
@@ -578,31 +621,4 @@ function isNetworkError(error: unknown): boolean {
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code && NETWORK_ERROR_CODES.has(code)) return true;
     return error instanceof TypeError && NETWORK_ERROR_MESSAGE.test(error.message);
-}
-
-interface HttpFetchErrorOptions {
-    attempt?: number;
-    responseStatus?: number;
-    responseBody?: any;
-    cause?: unknown;
-}
-
-export class HttpFetchError extends Error {
-    private __url: string | URL | Request;
-    public readonly attempt?: number;
-    public readonly responseStatus?: number;
-    public readonly responseBody?: any;
-    
-    constructor(message: string, url: string | URL | Request, options?: HttpFetchErrorOptions) {
-        super(message);
-        this.name = 'HttpFetchError';
-        this.__url = url;
-        this.attempt = options?.attempt;
-        this.responseStatus = options?.responseStatus;
-        this.responseBody = options?.responseBody;
-        this.cause = options?.cause;
-        Object.setPrototypeOf(this, HttpFetchError.prototype);
-    }
-
-    public get url(): string | URL | Request { return this.__url; }
 }

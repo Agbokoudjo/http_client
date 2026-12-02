@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll,beforeEach } from 'vitest';
 import { FetchRequest } from '../../src';
 import { TestServer } from '../helpers/test-server';
 import { MockFetchDelegate } from '../mocks';
-import { EventDispatcherInterface, createEventDispatcher } from '@wlindabla/event_dispatcher';
+import type { EventDispatcherInterface } from "@wlindabla/event_dispatcher";
+import { createEventDispatcher } from "../helpers/dispatcher";
 
 describe('Integration Tests with Real Server', () => {
     let server: TestServer;
@@ -46,26 +47,27 @@ describe('Integration Tests with Real Server', () => {
     });
 
     it('should handle real timeout', async () => {
-        server.mockResponse('/api/slow', 200, { data: 'slow response' });
+        // Dedicated server answering after 2 seconds: the shared server stays untouched
+        const slowServer = new TestServer();
+        const slowPort = await slowServer.start({ delay: 2000 });
+        slowServer.mockResponse('/api/slow', 200, { data: 'slow response' });
 
-        // Serveur avec délai de 2 secondes
-        await server.stop();
-        server = new TestServer();
-        await server.start({ delay: 2000 });
-        server.mockResponse('/api/slow', 200, { data: 'slow response' });
+        try {
+            const request = new FetchRequest(
+                mockDelegate,
+                mockDispatcher as any,
+                {
+                    url: `http://localhost:${slowPort}/api/slow`,
+                    methodSend: 'GET',
+                    timeout: 500, // Timeout de 500ms
+                    retryCount: 1
+                }
+            );
 
-        const request = new FetchRequest(
-            mockDelegate,
-            mockDispatcher as any,
-            {
-                url: `${serverUrl}/api/slow`,
-                methodSend: 'GET',
-                timeout: 500, // Timeout de 500ms
-                retryCount: 1
-            }
-        );
-
-        await expect(request.handle()).rejects.toThrow('timed out');
+            await expect(request.handle()).rejects.toThrow('timed out');
+        } finally {
+            await slowServer.stop();
+        }
     }, 10000);
 
     it('should handle real 404 error', async () => {

@@ -9,7 +9,6 @@ export {
 } from "./FetchResponse";
 export {
     FetchRequest,
-    HttpFetchError,
     safeFetch
 } from "./FetchRequest";
 
@@ -21,3 +20,8 @@ export type {
 export {
     FetchErrorTranslator
 } from "./FetchErrorTranslator";
+
+
+export {
+    DefaultFetchDelegate,
+} from "./DefaultFetchDelegate";

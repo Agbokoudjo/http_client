@@ -16,14 +16,14 @@ import {
     isServerError,
     responseTypeHandle,
     parseHttpErrorResponse,
-    HttpResponse
+    HttpResponse,
+    FetchBeforeSendEvent
 } from '../../src';
-import {
-    EventDispatcherInterface,
-    createEventDispatcher
-} from '@wlindabla/event_dispatcher';
+import type { EventDispatcherInterface } from '@wlindabla/event_dispatcher';
+import { createEventDispatcher } from '../helpers/dispatcher';
 
 import { MockFetchDelegate } from "../mocks";
+import { mockFetch, mockFetchJson, mockFetchReject, mockFetchHanging, jsonResponse } from '../helpers/mock-fetch';
 
 
 
@@ -72,15 +72,14 @@ describe('HTTP Events', () => {
             const resolve = vi.fn();
             const reject = vi.fn();
 
-            const event = new FetchRequestEvent(
+            // mergeFetchOptions() lives on the BEFORE_SEND event (REQUEST/BEFORE_SEND split)
+            const event = new FetchBeforeSendEvent(
                 mockRequest,
                 'https://api.example.com/test',
                 {
                     url: "https://api.example.com/test",
                     headers: { 'X-Original': 'value1' }
-                },
-                resolve,
-                reject
+                }
             );
 
             event.mergeFetchOptions({
@@ -267,6 +266,7 @@ describe('safeFetch', () => {
     });
 
     it('should make successful GET request', async () => {
+        mockFetchJson({ users: [{ id: 1, name: 'John' }] });
         const mockData = { users: [{ id: 1, name: 'John' }] };
   
 
@@ -282,6 +282,7 @@ describe('safeFetch', () => {
     });
 
     it('should make successful POST request with JSON body', async () => {
+        mockFetchJson({ id: 1, name: 'New User' }, 201);
         const requestData = { name: 'New User' };
         const responseData = { id: 1, ...requestData };
 
@@ -306,6 +307,7 @@ describe('safeFetch', () => {
     });
 
     it('should handle FormData correctly', async () => {
+        mockFetchJson({ ok: true });
         const formData = new FormData();
         formData.append('file', new Blob(['test']), 'test.txt');
 
@@ -330,6 +332,11 @@ describe('safeFetch', () => {
 
     it('should retry on network error', async () => {
         let callCount = 0;
+        mockFetch(async () => {
+            callCount++;
+            if (callCount < 3) throw new TypeError('fetch failed');
+            return jsonResponse({ ok: true });
+        });
     
         const response = await safeFetch({
             url: 'https://api.example.com/test',
@@ -343,6 +350,7 @@ describe('safeFetch', () => {
     });
 
     it('should handle timeout', async () => {
+        mockFetchHanging();
       
 
         await expect(
@@ -356,6 +364,7 @@ describe('safeFetch', () => {
     });
 
     it('should handle 404 error without retry', async () => {
+        mockFetchJson({ error: 'Not found' }, 404);
      
 
         const response = await safeFetch({
@@ -372,6 +381,10 @@ describe('safeFetch', () => {
 
     it('should retry on 500 error with retryOnStatusCode', async () => {
         let callCount = 0;
+        mockFetch(async () => {
+            callCount++;
+            return callCount < 3 ? jsonResponse({ error: 'unstable' }, 500) : jsonResponse({ ok: true });
+        });
      
         const response = await safeFetch({
             url: 'https://api.example.com/unstable',
@@ -399,6 +412,11 @@ describe('FetchRequest', () => {
 
     it('should execute complete request lifecycle', async () => {
         const mockData = { test: 'data' };
+        mockFetchJson(mockData);
+        const eventNames: string[] = [];
+        for (const name of [HttpClientEvents.REQUEST, HttpClientEvents.BEFORE_SEND, HttpClientEvents.RESPONSE, HttpClientEvents.TERMINATE]) {
+            mockDispatcher.addListener(name, () => { eventNames.push(name); });
+        }
     
 
         const request = new FetchRequest(
@@ -419,12 +437,13 @@ describe('FetchRequest', () => {
         expect(mockDelegate.calls.requestFinished).toHaveLength(1);
         expect(mockDelegate.calls.requestSucceeded).toHaveLength(1);
 
-        // Vérifier les événements dispatché
-        //const eventNames = mockDispatcher.dispatchedEvents.map(e => e.eventName);
-        expect(request).toContain(HttpClientEvents.REQUEST);
-        expect(request).toContain(HttpClientEvents.BEFORE_SEND);
-        expect(request).toContain(HttpClientEvents.RESPONSE);
-        expect(request).toContain(HttpClientEvents.TERMINATE);
+        // Vérifier les événements dispatchés, dans l'ordre du cycle de vie
+        expect(eventNames).toEqual([
+            HttpClientEvents.REQUEST,
+            HttpClientEvents.BEFORE_SEND,
+            HttpClientEvents.RESPONSE,
+            HttpClientEvents.TERMINATE,
+        ]);
 
         // Vérifier la réponse
         expect(response.data).toEqual(mockData);
@@ -455,6 +474,7 @@ describe('FetchRequest', () => {
     });
 
     it('should allow URL modification via event', async () => {
+        mockFetchJson({ ok: true });
         const originalUrl = 'https://api.example.com/test';
         const modifiedUrl = 'https://api.example.com/modified';
 
@@ -482,6 +502,7 @@ describe('FetchRequest', () => {
     });
 
     it('should add authentication header via BEFORE_SEND event', async () => {
+        mockFetchJson({ ok: true });
         mockDispatcher.addListener(HttpClientEvents.BEFORE_SEND, (event: FetchRequestEvent) => {
             event.mergeFetchOptions({
                 headers: {
@@ -519,7 +540,8 @@ describe('FetchRequest', () => {
         let errorEventDispatched = false;
         mockDispatcher.addListener(HttpClientEvents.ERROR, (event: FetchRequestErrorEvent) => {
             errorEventDispatched = true;
-            expect(event.getError()).toBe(testError);
+            // safeFetch wraps the transport error in an HttpFetchError; the original is its `cause`.
+            expect((event.getError() as Error & { cause?: unknown }).cause).toBe(testError);
         });
 
         const request = new FetchRequest(
@@ -563,6 +585,7 @@ describe('FetchRequest', () => {
     });
 
     it('should cancel request', async () => {
+        mockFetchHanging();
 
         const request = new FetchRequest(
             mockDelegate,
@@ -577,10 +600,11 @@ describe('FetchRequest', () => {
         setTimeout(() => request.cancel(), 100);
 
         await expect(request.handle()).rejects.toThrow('cancelled');
-        expect(request.isCancelled()).toBe(true);
+        expect(request.isCancelled).toBe(true);
     });
 
     it('should dispatch TERMINATE event on success', async () => {
+        mockFetchJson({ ok: true });
        
         let terminateEventData: any = null;
         mockDispatcher.addListener(HttpClientEvents.TERMINATE, (event: TerminateEvent) => {
@@ -610,6 +634,7 @@ describe('FetchRequest', () => {
     });
 
     it('should dispatch TERMINATE event on error', async () => {
+        mockFetchReject(new TypeError('fetch failed'));
 
         let terminateEventData: any = null;
         mockDispatcher.addListener(HttpClientEvents.TERMINATE, (event: TerminateEvent) => {
@@ -657,6 +682,7 @@ describe('Integration Tests', () => {
 
     it('should implement caching mechanism', async () => {
         const cache = new Map<string, any>();
+        mockFetchJson({ data: 'original' });
 
         // Cache interceptor
         mockDispatcher.addListener(HttpClientEvents.REQUEST, (event: FetchRequestEvent) => {

@@ -1,0 +1,275 @@
+# Ready-made subscribers
+
+`@wlindabla/http_client` ships small **event subscribers** for common needs. They are plain classes built on the [lifecycle events](./EVENTS.md):
+
+- **Opt-in.** The library never instantiates or registers them. Nothing happens until *you* call `dispatcher.addSubscriber(...)`.
+- **Replaceable.** Each one is a few dozen lines; copy it, or write your own with `EventSubscriberInterface`.
+- **Combinable.** Priorities are chosen so they work together (see the table at the end).
+
+```typescript
+import { NodeEventDispatcher } from '@wlindabla/event_dispatcher/node'; // or the browser entry
+import { FetchRequest, ScopingSubscriber, AuthSubscriber, LoggerSubscriber, CacheSubscriber } from '@wlindabla/http_client';
+
+const dispatcher = new NodeEventDispatcher();
+dispatcher.addSubscriber(new ScopingSubscriber({ baseUri: 'https://api.example.com/v1/' }));
+dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.getToken(), origins: ['https://api.example.com'] }));
+dispatcher.addSubscriber(new LoggerSubscriber(console));
+
+const response = await new FetchRequest(undefined, dispatcher, { url: 'users' }).handle();
+```
+
+To remove one: `dispatcher.removeSubscriber(subscriber)` (keep the instance).
+
+---
+
+## `ScopingSubscriber` — base URI and default headers
+
+Equivalent of Symfony's `ScopingHttpClient`.
+
+| Option | Type | Description |
+|---|---|---|
+| `baseUri` | `string \| URL` | Base used to resolve relative URLs |
+| `headers` | `Record<string,string>` | Added to requests sent to the base origin; a header already set on the request wins |
+| `priority` | `number` | Default `100` |
+
+```typescript
+dispatcher.addSubscriber(new ScopingSubscriber({
+  baseUri: 'https://api.example.com/v1/',
+  headers: { 'X-Client': 'web' },
+}));
+
+url: 'users'                 // → https://api.example.com/v1/users
+url: '/users'                // → https://api.example.com/users   (leading slash replaces the base path)
+url: 'https://other.com/x'   // unchanged, and receives NO default header
+```
+
+Default headers are only sent to the base URI's origin, so an absolute URL to another host never receives them.
+
+---
+
+## `AuthSubscriber` — authentication header
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `token` | `string \| () => string \| null \| Promise<…>` | — | The token, or a function (may be async: store, refresh…) |
+| `header` | `string` | `"Authorization"` | Header name |
+| `scheme` | `string` | `"Bearer"` | Prefix; use `""` for a raw API key |
+| `origins` | `string[]` | all | Origins allowed to receive the token |
+| `priority` | `number` | `50` | |
+
+```typescript
+// Bearer token read at each request
+new AuthSubscriber({ token: () => localStorage.getItem('jwt'), origins: ['https://api.example.com'] });
+
+// API key in a custom header
+new AuthSubscriber({ token: 'k-123', header: 'X-Api-Key', scheme: '' });
+```
+
+- **Always set `origins`.** Without it, the token is sent to every host you call.
+- A header already present on the request is kept. When the provider returns nothing, no header is added.
+- It adds a header only; it does not refresh an expired token or replay a `401`.
+
+---
+
+## `LoggerSubscriber` — one line in, one line out
+
+```typescript
+new LoggerSubscriber(console);
+// → GET https://api.example.com/v1/users
+// ← 200 GET https://api.example.com/v1/users   { ms: 42 }
+// ✗ GET https://api.example.com/v1/users — Network error …   { ms: 12 }
+```
+
+Any object with `info(message, context?)` and `error(message, context?)` works (`console`, pino, winston…). Headers and bodies are never logged.
+
+---
+
+## `CacheSubscriber` — response cache
+
+A cache hit short-circuits the request: no network call, `RESPONSE` and `TERMINATE` still fire.
+
+```typescript
+import { CacheSubscriber } from '@wlindabla/http_client';
+
+dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }));
+
+await new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(); // network
+await new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(); // from the cache
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `storage` | `CacheStorageInterface` | `MemoryCacheStorage(100)` | Where entries are kept |
+| `ttlMs` | `number` | `60000` | Lifetime when the server gives none |
+| `methods` | `string[]` | `['GET']` | Methods whose responses are cached |
+| `respectCacheControl` | `boolean` | `true` | `no-store`, `no-cache`, `private` → not cached; `max-age=N` replaces `ttlMs` |
+| `invalidateOnUnsafe` | `boolean` | `true` | A successful `POST`/`PUT`/`PATCH`/`DELETE` on a URL deletes its cached `GET` |
+| `keyGenerator` | `(ctx) => string` | `"METHOD url"` | Cache key (`ctx` = `{ method, url, headers }`) |
+| `priority` | `number` | `10` | `REQUEST` priority (`RESPONSE` uses `-priority`) |
+
+What is cached: successful responses (2xx) with a replayable body. Error responses and `responseType: 'stream'` are never cached.
+
+**Different users: set `keyGenerator`.** The default key ignores who is asking. If the response depends on the user or language, add it, or one user's data can be served to another:
+
+```typescript
+new CacheSubscriber({
+  keyGenerator: ({ method, url, headers }) => `${headers.get('X-User-Id')} ${method} ${url}`,
+});
+```
+(Read a header you set on the request itself: headers added later on `BEFORE_SEND`, such as by `AuthSubscriber`, are not visible when the key is computed.)
+
+The cached value is the same response object for every hit: treat `response.data` as read-only.
+
+### Your own storage
+
+Implement three methods (each may be sync or `async`). An entry is `{ value, expiresAt }`; `value` is a response object, so an external store (Redis, IndexedDB…) must serialize it, and rebuild it on `get`.
+
+```typescript
+import type { CacheStorageInterface, CacheEntry } from '@wlindabla/http_client';
+
+class SessionStorageCache implements CacheStorageInterface {
+  private mem = new Map<string, CacheEntry>();      // objects stay in memory…
+  get(key: string) { return this.mem.get(key); }
+  set(key: string, entry: CacheEntry) { this.mem.set(key, entry); }
+  delete(key: string) { this.mem.delete(key); }
+}
+```
+
+A storage that throws never breaks a request: the error is ignored and the request goes to the network.
+
+---
+
+## `CircuitBreakerSubscriber` — stop calling a server that is down
+
+After several failures on a host, calls to it are refused **immediately** (no network, no waiting for a timeout) for a while, then one trial call checks whether it is back. Like Symfony's circuit-breaker components, it protects both your users (fast failure) and the struggling server (no extra load).
+
+```
+closed ──N consecutive failures──▶ open ──resetTimeoutMs──▶ half-open ──trial OK──▶ closed
+                                     ▲                          │
+                                     └──────trial fails─────────┘
+```
+
+```typescript
+import { CircuitBreakerSubscriber, CircuitOpenError } from '@wlindabla/http_client';
+
+const breaker = new CircuitBreakerSubscriber({
+  failureThreshold: 5,        // 5 failures in a row open the circuit
+  resetTimeoutMs: 30_000,     // then wait 30 s before one trial call
+  onStateChange: (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),
+});
+dispatcher.addSubscriber(breaker);
+
+try {
+  await new FetchRequest(undefined, dispatcher, { url: 'https://api.example.com/users' }).handle();
+} catch (error) {
+  if (error instanceof CircuitOpenError) {
+    showOfflineBanner(error.retryAfterMs);   // nothing was sent
+  }
+}
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `failureThreshold` | `number` | `5` | Consecutive failures that open the circuit |
+| `resetTimeoutMs` | `number` | `30000` | Time spent open before the trial call |
+| `isFailureStatus` | `(status) => boolean` | `status >= 500` | Which responses count as failures |
+| `keyGenerator` | `(url) => string` | URL origin | Circuit identity (default: one per host) |
+| `onStateChange` | `(key, from, to) => void` | — | Observer for logs and metrics; its errors are ignored |
+| `priority` | `number` | `5` | `REQUEST` priority |
+
+- **Counted as failures:** responses matching `isFailureStatus` (5xx by default), timeouts and network errors.
+- **Not counted:** 4xx responses, a cancellation by the caller, errors raised by other listeners.
+- **A success resets the counter**, so only *consecutive* failures open the circuit.
+- **Retries happen inside one call** (`retryCount`): the breaker sees the final result of the call, not each attempt.
+- **Cache first:** with `CacheSubscriber` (priority 10) a cached response is still served while the circuit is open.
+- `CircuitOpenError` extends `HttpFetchError` (`circuitKey`, `retryAfterMs`), so existing `catch` blocks keep working.
+- `breaker.getState(key)` returns `'closed' | 'open' | 'half-open'`; `breaker.reset(key)` closes a circuit by hand.
+- The state lives in the subscriber instance, in memory: one instance per client, shared between its requests.
+
+---
+
+## `MockResponseSubscriber` — canned responses for your tests
+
+Equivalent of Symfony's `MockHttpClient`: it answers requests with responses you prepared, **without any network call**. Use it to test the code of *your* application that uses the library.
+
+```typescript
+import { MockResponseSubscriber, FetchRequest } from '@wlindabla/http_client';
+
+const mock = new MockResponseSubscriber([
+  { method: 'GET',  url: 'https://api.test/users', response: { body: [{ id: 1, name: 'Alice' }] } },
+  { method: 'POST', url: /\/users$/,               response: { status: 422, body: { error: 'invalid' } } },
+]);
+dispatcher.addSubscriber(mock);
+
+const res = await new FetchRequest(undefined, dispatcher, { url: 'https://api.test/users' }).handle();
+res.data;        // [{ id: 1, name: 'Alice' }]
+mock.getCalls(); // [{ method: 'GET', url: 'https://api.test/users', headers, data }]
+```
+
+A route is `{ method?, url, response, times? }`:
+
+| Field | Description |
+|---|---|
+| `method` | Method to match (case-insensitive). Default: any |
+| `url` | Exact full URL, a `RegExp`, or a predicate `(url) => boolean` |
+| `response` | A `MockResponse`, a function `(call) => MockResponse`, or an `Error` |
+| `times` | How many times the route answers before it is exhausted. Default: unlimited |
+
+`MockResponse` is `{ status?, body?, headers?, delayMs? }`. `status` defaults to 200. An object `body` is sent as JSON, a string as text. `delayMs` simulates latency.
+
+```typescript
+// Answer depending on the request
+{ url: /echo/, response: ({ method, data, headers }) => ({ body: { method, data } }) }
+
+// Simulate a network failure: the request is rejected with this error
+{ url: 'https://api.test/down', response: new HttpFetchError('network down', 'https://api.test/down') }
+
+// A sequence: 503 once, then 200
+{ url: 'https://api.test/x', times: 1, response: { status: 503 } },
+{ url: 'https://api.test/x',            response: { body: { ok: true } } },
+```
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `onUnmatched` | `'error' \| 'passthrough'` | `'error'` | A request matching no route is rejected, so a forgotten mock never reaches the network. `'passthrough'` lets it go out |
+| `priority` | `number` | `0` | `REQUEST` priority |
+
+Helpers: `getCalls()` (every request seen, in order), `getUnusedRoutes()` (mocks the test never triggered), `reset()`, `addRoute(route)`.
+
+- The real pipeline still runs around the mock: `RESPONSE` and `TERMINATE` are dispatched, and subscribers with a higher priority (scoping, cache, circuit breaker) see the request first, so you can test them together with the mock.
+- The mock replaces the fetch itself: `retryCount` and `retryStrategy` do not apply. To test your retry settings, use a real local server.
+- **Register it only in tests.** Nothing prevents you from adding it in production code, but then your requests never leave.
+
+---
+
+## Writing your own
+
+```typescript
+import type { EventSubscriberInterface } from '@wlindabla/event_dispatcher';
+import { HttpClientEvents, FetchBeforeSendEvent } from '@wlindabla/http_client';
+
+class CsrfSubscriber implements EventSubscriberInterface {
+  getSubscribedEvents() {
+    return { [HttpClientEvents.BEFORE_SEND]: { listener: 'onBeforeSend', priority: 10 } };
+  }
+  onBeforeSend(event: FetchBeforeSendEvent) {
+    event.mergeFetchOptions({ headers: { 'X-CSRF-Token': readCsrfToken() } });
+  }
+}
+```
+
+Listeners may be `async` and are awaited; a throwing listener fails the request (see [EVENTS.md](./EVENTS.md#listener-execution--async-and-errors)).
+
+## Priorities
+
+Higher runs first.
+
+| Subscriber | Event | Priority |
+|---|---|---|
+| `LoggerSubscriber` | `REQUEST` (start timer) | 1000 |
+| `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 |
+| `CacheSubscriber` | `REQUEST` / `RESPONSE` | 10 / −10 |
+| `CircuitBreakerSubscriber` | `REQUEST` (+ `RESPONSE`, `ERROR`, `TERMINATE`) | 5 |
+| `MockResponseSubscriber` | `REQUEST` | 0 (after all the others, so they see the request first) |
+| `AuthSubscriber` | `BEFORE_SEND` | 50 |
+| `LoggerSubscriber` | `BEFORE_SEND`, `TERMINATE` | −1000 (last: logs the final URL) |

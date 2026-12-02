@@ -19,6 +19,7 @@
   - [FetchDelegate Pattern](#fetchdelegate-pattern)
   - [Response Pipeline](#response-pipeline)
   - [Cache Adapter System](#cache-adapter-system)
+  - [Opt-in subscribers and retry strategies](#opt-in-subscribers-and-retry-strategies)
   - [Browser vs Node.js Compatibility](#browser-vs-nodejs-compatibility)
 
 ---
@@ -40,7 +41,18 @@ src/
 ├── events/
 │   └── index.ts              # All event classes + HttpClientEvents constants
 ├── exceptions/
-│   └── index.ts              # BadResponseHttp exception
+│   └── index.ts              # HttpFetchError, CircuitOpenError, BadResponseHttp, HttpRedirectResponseError
+├── retry/
+│   ├── GenericRetryStrategy.ts  # Exponential back-off, jitter, Retry-After
+│   └── index.ts
+├── subscribers/              # Opt-in subscribers (never registered by the library)
+│   ├── ScopingSubscriber.ts
+│   ├── AuthSubscriber.ts
+│   ├── LoggerSubscriber.ts
+│   ├── CacheSubscriber.ts
+│   ├── CircuitBreakerSubscriber.ts
+│   ├── MockResponseSubscriber.ts
+│   └── index.ts
 ├── types/
 │   └── index.ts              # HttpMethod, HttpResponseType, FetchRequestOptions, enums…
 ├── utils/
@@ -68,6 +80,9 @@ Response types are generic — `FetchResponseInterface<T>` — so your IDE knows
 
 **5. No magic, no hidden state**  
 Every behavior is opt-in and traceable. The library does not mutate global state.
+
+**6. A lean core, extras on the side**  
+`safeFetch` is the core and stays small: it knows nothing about events. `FetchRequest` adds the lifecycle. Everything else (cache, auth, circuit breaker…) is a **subscriber** you choose to register: the library provides them but never instantiates them.
 
 ---
 
@@ -233,6 +248,27 @@ You can implement this interface against any storage backend:
 - `IndexedDB / Dexie` — for large-scale browser apps
 - Node.js `Map` — for server-side use
 - Redis — for distributed environments
+
+---
+
+## Opt-in subscribers and retry strategies
+
+Subscribers are plain classes implementing `EventSubscriberInterface` (from `@wlindabla/event_dispatcher`). They listen to the same events as any listener you write, so they need no special support in the core. Because they only exist when you call `dispatcher.addSubscriber(...)`, an application that does not use them pays nothing for them.
+
+| Subscriber | Events | Priority | How it acts |
+|---|---|---|---|
+| `LoggerSubscriber` | `REQUEST`, `BEFORE_SEND`, `TERMINATE` | 1000 / −1000 / −1000 | Logs one line in and one out |
+| `ScopingSubscriber` | `REQUEST`, `BEFORE_SEND` | 100 | `setUrl()` against the base URI; merges default headers |
+| `CacheSubscriber` | `REQUEST`, `RESPONSE` | 10 / −10 | `resolve(response)` on a hit (short-circuits the fetch); stores on the way back |
+| `CircuitBreakerSubscriber` | `REQUEST`, `RESPONSE`, `ERROR`, `TERMINATE` | 5 | `reject(CircuitOpenError)` while a circuit is open |
+| `AuthSubscriber` | `BEFORE_SEND` | 50 | Adds the authentication header |
+| `MockResponseSubscriber` | `REQUEST` | 0 | `resolve(response)` with a canned response (tests only) |
+
+Priorities matter: scoping runs first so the others see the final URL, and the cache runs before the circuit breaker so a cached response is still served while a circuit is open.
+
+A **retry strategy** is not an event: it is a small object passed as an option (`retryStrategy`). It lives inside `safeFetch`'s retry loop, which has no dispatcher by design. Its interface has two methods, `shouldRetry` and `getDelay`, modelled on Symfony's `RetryStrategyInterface`.
+
+See [SUBSCRIBERS.md](./SUBSCRIBERS.md) for each subscriber and [safeFetch.md](./safeFetch.md) for retry strategies.
 
 ---
 

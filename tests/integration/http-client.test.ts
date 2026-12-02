@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {MockFetchDelegate } from '../mocks';
 import { FetchRequest } from "../../src";
-import { EventDispatcherInterface, createEventDispatcher } from "@wlindabla/event_dispatcher";
+import type { EventDispatcherInterface } from "@wlindabla/event_dispatcher";
+import { createEventDispatcher } from "../helpers/dispatcher";
+import { mockFetchJson } from "../helpers/mock-fetch";
 
 describe('HTTP Client Integration', () => {
     let dispatcher: EventDispatcherInterface;
@@ -13,6 +15,7 @@ describe('HTTP Client Integration', () => {
     });
 
     it('should make successful request', async () => {
+        mockFetchJson({ ok: true });
         const request = new FetchRequest(
             delegate,
             dispatcher,

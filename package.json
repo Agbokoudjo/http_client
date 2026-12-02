@@ -5,7 +5,7 @@
     "email": "internationaleswebservices@gmail.com",
     "company": "INTERNATIONALES WEB APPS & SERVICES"
   },
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Event-driven HTTP client for browsers and Node.js, built on fetch. Symfony HttpKernel-inspired lifecycle (events and delegate), retry, timeout, cancellation and typed errors.",
   "type": "module",
   "keywords": [
@@ -35,33 +35,75 @@
   },
   "homepage": "https://github.com/Agbokoudjo/http_client#readme",
   "packageManager": "yarn@4.19.0",
-  "files": ["dist", "README.md", "CHANGELOG.md", "LICENCE", "docs"],
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENCE",
+    "docs"
+  ],
   "exports": {
-  ".": {
-    "import":  { "types": "./dist/index.d.ts",  "default": "./dist/index.mjs" },
-    "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./core": {
+      "import": {
+        "types": "./dist/core.d.ts",
+        "default": "./dist/core.mjs"
+      },
+      "require": {
+        "types": "./dist/core.d.cts",
+        "default": "./dist/core.cjs"
+      }
+    },
+    "./contracts": {
+      "import": {
+        "types": "./dist/contracts.d.ts",
+        "default": "./dist/contracts.mjs"
+      },
+      "require": {
+        "types": "./dist/contracts.d.cts",
+        "default": "./dist/contracts.cjs"
+      }
+    },
+    "./types": {
+      "import": {
+        "types": "./dist/types.d.ts",
+        "default": "./dist/types.mjs"
+      },
+      "require": {
+        "types": "./dist/types.d.cts",
+        "default": "./dist/types.cjs"
+      }
+    },
+    "./exceptions": {
+      "import": {
+        "types": "./dist/exceptions.d.ts",
+        "default": "./dist/exceptions.mjs"
+      },
+      "require": {
+        "types": "./dist/exceptions.d.cts",
+        "default": "./dist/exceptions.cjs"
+      }
+    },
+    "./events": {
+      "import": {
+        "types": "./dist/events.d.ts",
+        "default": "./dist/events.mjs"
+      },
+      "require": {
+        "types": "./dist/events.d.cts",
+        "default": "./dist/events.cjs"
+      }
+    }
   },
-  "./core": {
-    "import":  { "types": "./dist/core.d.ts",  "default": "./dist/core.mjs" },
-    "require": { "types": "./dist/core.d.cts", "default": "./dist/core.cjs" }
-  },
-  "./contracts": {
-    "import":  { "types": "./dist/contracts.d.ts",  "default": "./dist/contracts.mjs" },
-    "require": { "types": "./dist/contracts.d.cts", "default": "./dist/contracts.cjs" }
-  },
-  "./types": {
-    "import":  { "types": "./dist/types.d.ts",  "default": "./dist/types.mjs" },
-    "require": { "types": "./dist/types.d.cts", "default": "./dist/types.cjs" }
-  },
-  "./exceptions": {
-    "import":  { "types": "./dist/exceptions.d.ts",  "default": "./dist/exceptions.mjs" },
-    "require": { "types": "./dist/exceptions.d.cts", "default": "./dist/exceptions.cjs" }
-  },
-  "./events": {
-    "import":  { "types": "./dist/events.d.ts",  "default": "./dist/events.mjs" },
-    "require": { "types": "./dist/events.d.cts", "default": "./dist/events.cjs" }
-  }
-},
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
@@ -91,7 +133,7 @@
     "@vitest/ui": "^5.1.2",
     "jsdom": "^31.0.1",
     "tsup": "^9.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.0",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },

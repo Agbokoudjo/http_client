@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { vi, afterEach } from 'vitest';
 import { TextEncoder, TextDecoder } from 'util';
 
 // Polyfills pour Node.js
@@ -14,6 +14,10 @@ if (typeof global.TextDecoder === 'undefined') {
 if (typeof global.fetch === 'undefined') {
     global.fetch = vi.fn();
 }
+
+// Each test may replace global.fetch (see tests/helpers/mock-fetch.ts): always restore it.
+const realFetch = global.fetch;
+afterEach(() => { global.fetch = realFetch; });
 
 // Mock de console pour éviter les logs pendant les tests
 global.console = {

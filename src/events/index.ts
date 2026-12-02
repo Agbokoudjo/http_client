@@ -395,11 +395,19 @@ export class FetchBeforeSendEvent extends RequestEvent {
             ...this._fetchOptions,
             ...options,
             headers: {
-                ...(this._fetchOptions.headers || {}),
-                ...(options.headers || {})
+                ...headersToRecord(this._fetchOptions.headers),
+                ...headersToRecord(options.headers)
             }
         };
     }
+}
+
+/** Plain-object view of any HeadersInit (Headers instance, tuples or record). */
+function headersToRecord(headers?: HeadersInit): Record<string, string> {
+    if (!headers) return {};
+    if (typeof Headers !== 'undefined' && headers instanceof Headers) return Object.fromEntries(headers.entries());
+    if (Array.isArray(headers)) return Object.fromEntries(headers);
+    return { ...(headers as Record<string, string>) };
 }
 
 /**
@@ -560,5 +568,3 @@ export class TerminateEvent extends HttpEvent {
         return this.customOptions;
     }
 }
-
-

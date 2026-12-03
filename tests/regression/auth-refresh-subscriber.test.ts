@@ -43,19 +43,23 @@ let store = { token: 'expired' };
 let refreshCalls = 0;
 beforeEach(() => { hits = []; validToken = 'good'; alwaysReject = false; store = { token: 'expired' }; refreshCalls = 0; });
 
-const setup = (extra: any[] = [], refreshOptions: Record<string, unknown> = {}) => {
+const setup = (
+    extra: any[] = [],
+    refreshOptions: Record<string, unknown> = {},
+    refresh: () => Promise<void> = async () => { refreshCalls++; await new Promise((r) => setTimeout(r, 30)); store.token = 'good'; },
+    onRefreshFailed?: (error: unknown) => void,
+) => {
     const dispatcher = new NodeEventDispatcher();
     dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.token }));
     extra.forEach((s) => dispatcher.addSubscriber(s));
-    dispatcher.addSubscriber(new AuthRefreshSubscriber({
-        ...refreshOptions,
-    }, 
-    dispatcher as any,
-    async () => { refreshCalls++; await new Promise((r) => setTimeout(r, 30)); store.token = 'good'; },));
-    return (path = '/x', options: Record<string, unknown> = {}): Promise<any> =>
-        new FetchRequest(new MockFetchDelegate(), dispatcher as any,
-            { url: `${origin}${path}`, retryCount: 1, ...options } as any).handle();
-};
+    dispatcher.addSubscriber(new AuthRefreshSubscriber(
+        { ...refreshOptions },
+        dispatcher as any,
+        refresh,
+        undefined,                  // delegate: default
+        onRefreshFailed,
+    ));
+}
 
 describe('AuthRefreshSubscriber', () => {
     it('refreshes on 401 and replays the request with the new token', async () => {
@@ -106,10 +110,12 @@ describe('AuthRefreshSubscriber', () => {
 
     it('when refresh fails the caller gets the 401 and onRefreshFailed is called', async () => {
         const failures: unknown[] = [];
-        const call = setup([], {
-            refresh: async () => { refreshCalls++; throw new Error('refresh token expired'); },
-            onRefreshFailed: (e: unknown) => failures.push(e),
-        });
+        const call = setup(
+        [],
+        {},
+        async () => { refreshCalls++; throw new Error('refresh token expired'); },
+        (e: unknown) => failures.push(e),
+    );
         const response = await call('/x');
         expect(response.statusCode).toBe(401);
         expect(failures).toHaveLength(1);

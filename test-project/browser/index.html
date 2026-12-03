@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>http_client browser checks</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 860px; padding: 0 16px; color: #1c2430; }
+    h1 { font-size: 20px; } h2 { font-size: 15px; margin: 22px 0 6px; color: #55657a; text-transform: uppercase; letter-spacing: .04em; }
+    #summary { padding: 10px 14px; border-radius: 8px; background: #eef2f7; font-weight: 600; }
+    #summary.pass { background: #dff5e6; color: #14693a; } #summary.fail { background: #fde3e3; color: #a12020; }
+    ul { list-style: none; padding: 0; margin: 0; } li { padding: 4px 0; border-bottom: 1px solid #eef0f3; }
+    .ok::before { content: "\2713  "; color: #14693a; font-weight: 700; } .ko::before { content: "\2717  "; color: #a12020; font-weight: 700; }
+    .ms { color: #8896a8; font-size: 12px; } pre { margin: 4px 0 0 22px; color: #a12020; white-space: pre-wrap; font-size: 13px; }
+    button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #b8c2d0; background: #fff; cursor: pointer; }
+    .meta { color: #55657a; font-size: 13px; margin: 6px 0 14px; }
+  </style>
+</head>
+<body>
+  <h1>@wlindabla/http_client: checks in the browser</h1>
+  <p class="meta">This page is served by <code>localhost</code> and calls the API on <code id="api"></code>: a different origin, so real CORS applies. Add <code>?only=retry</code> to run a part.</p>
+  <p><button id="run">Run again</button></p>
+  <div id="summary">Running…</div>
+  <div id="results"></div>
+  <script type="module" src="/browser/dist/bundle.js"></script>
+</body>
+</html>

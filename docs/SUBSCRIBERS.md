@@ -20,6 +20,28 @@ const response = await new FetchRequest(undefined, dispatcher, { url: 'users' })
 
 To remove one: `dispatcher.removeSubscriber(subscriber)` (keep the instance).
 
+### Constructor convention: values in `options`, functions and instances as arguments
+
+The first argument, `options`, holds **plain values only**: numbers, strings, booleans, arrays, plain objects. A **callback** or an **instance of a class** is never put in `options`: it is a **separate constructor argument**, after `options`. To skip an argument and set a later one, pass `undefined`.
+
+| Subscriber | Constructor |
+|---|---|
+| `ScopingSubscriber` | `(options)` |
+| `AuthSubscriber` | `(options)` |
+| `LoggerSubscriber` | `(logger?)` |
+| `CacheSubscriber` | `(options?, storage?, keyGenerator?)` |
+| `DeduplicationSubscriber` | `(options?, keyGenerator?)` |
+| `RateLimitSubscriber` | `(options?, keyGenerator?, onThrottle?)` |
+| `CircuitBreakerSubscriber` | `(options?, keyGenerator?, isFailureStatus?, onStateChange?)` |
+| `IdempotencyKeySubscriber` | `(options?, generator?)` |
+| `AuthRefreshSubscriber` | `(options, dispatcher, refresh, delegate?, onRefreshFailed?)` |
+| `MockResponseSubscriber` | `(routes?, options?)` |
+
+```typescript
+// options first, then the function that builds the cache key; storage is left to its default
+new CacheSubscriber({ ttlMs: 30_000 }, undefined, ({ method, url }) => `${userId()} ${method} ${url}`);
+```
+
 ---
 
 ## `ScopingSubscriber` — base URI and default headers
@@ -99,22 +121,27 @@ await new FetchRequest(undefined, dispatcher, { url: '/api/countries' }).handle(
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `storage` | `CacheStorageInterface` | `MemoryCacheStorage(100)` | Where entries are kept |
 | `ttlMs` | `number` | `60000` | Lifetime when the server gives none |
 | `methods` | `string[]` | `['GET']` | Methods whose responses are cached |
 | `respectCacheControl` | `boolean` | `true` | `no-store`, `no-cache`, `private` → not cached; `max-age=N` replaces `ttlMs` |
 | `invalidateOnUnsafe` | `boolean` | `true` | A successful `POST`/`PUT`/`PATCH`/`DELETE` on a URL deletes its cached `GET` |
-| `keyGenerator` | `(ctx) => string` | `"METHOD url"` | Cache key (`ctx` = `{ method, url, headers }`) |
 | `priority` | `number` | `10` | `REQUEST` priority (`RESPONSE` uses `-priority`) |
+
+| Constructor argument | Type | Default | Description |
+|---|---|---|---|
+| `storage` (2nd) | `CacheStorageInterface` | `MemoryCacheStorage(100)` | Where entries are kept |
+| `keyGenerator` (3rd) | `(ctx) => string` | `"METHOD url"` | Cache key (`ctx` = `{ method, url, headers }`) |
 
 What is cached: successful responses (2xx) with a replayable body. Error responses and `responseType: 'stream'` are never cached.
 
-**Different users: set `keyGenerator`.** The default key ignores who is asking. If the response depends on the user or language, add it, or one user's data can be served to another:
+**Different users: set `keyGenerator`** (third argument). The default key ignores who is asking. If the response depends on the user or language, add it, or one user's data can be served to another:
 
 ```typescript
-new CacheSubscriber({
-  keyGenerator: ({ method, url, headers }) => `${headers.get('X-User-Id')} ${method} ${url}`,
-});
+new CacheSubscriber(
+  { ttlMs: 30_000 },
+  undefined,                                   // storage: default
+  ({ method, url, headers }) => `${headers.get('X-User-Id')} ${method} ${url}`,
+);
 ```
 (Read a header you set on the request itself: headers added later on `BEFORE_SEND`, such as by `AuthSubscriber`, are not visible when the key is computed.)
 
@@ -135,6 +162,12 @@ class SessionStorageCache implements CacheStorageInterface {
 }
 ```
 
+Give it as the second argument:
+
+```typescript
+dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }, new SessionStorageCache()));
+```
+
 A storage that throws never breaks a request: the error is ignored and the request goes to the network.
 
 ---
@@ -152,11 +185,15 @@ closed ──N consecutive failures──▶ open ──resetTimeoutMs──▶ 
 ```typescript
 import { CircuitBreakerSubscriber, CircuitOpenError } from '@wlindabla/http_client';
 
-const breaker = new CircuitBreakerSubscriber({
-  failureThreshold: 5,        // 5 failures in a row open the circuit
-  resetTimeoutMs: 30_000,     // then wait 30 s before one trial call
-  onStateChange: (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),
-});
+const breaker = new CircuitBreakerSubscriber(
+  {
+    failureThreshold: 5,      // 5 failures in a row open the circuit
+    resetTimeoutMs: 30_000,   // then wait 30 s before one trial call
+  },
+  undefined,                  // keyGenerator: default (one circuit per host)
+  undefined,                  // isFailureStatus: default (status >= 500)
+  (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),   // onStateChange
+);
 dispatcher.addSubscriber(breaker);
 
 try {
@@ -172,10 +209,13 @@ try {
 |---|---|---|---|
 | `failureThreshold` | `number` | `5` | Consecutive failures that open the circuit |
 | `resetTimeoutMs` | `number` | `30000` | Time spent open before the trial call |
-| `isFailureStatus` | `(status) => boolean` | `status >= 500` | Which responses count as failures |
-| `keyGenerator` | `(url) => string` | URL origin | Circuit identity (default: one per host) |
-| `onStateChange` | `(key, from, to) => void` | — | Observer for logs and metrics; its errors are ignored |
 | `priority` | `number` | `5` | `REQUEST` priority |
+
+| Constructor argument | Type | Default | Description |
+|---|---|---|---|
+| `keyGenerator` (2nd) | `(url) => string` | URL origin | Circuit identity (default: one per host) |
+| `isFailureStatus` (3rd) | `(status) => boolean` | `status >= 500` | Which responses count as failures |
+| `onStateChange` (4th) | `(key, from, to) => void` | — | Observer for logs and metrics; its errors are ignored |
 
 - **Counted as failures:** responses matching `isFailureStatus` (5xx by default), timeouts and network errors.
 - **Not counted:** 4xx responses, a cancellation by the caller, errors raised by other listeners.
@@ -262,15 +302,18 @@ const [a, b, c] = await Promise.all([
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `methods` | `string[]` | `['GET', 'HEAD']` | Methods that are merged (safe methods only) |
-| `keyGenerator` | `(ctx) => string` | `"METHOD url"` | Identity of a request (`ctx` = `{ method, url, headers }`) |
 | `priority` | `number` | `8` | `REQUEST` priority |
+
+| Constructor argument | Type | Default | Description |
+|---|---|---|---|
+| `keyGenerator` (2nd) | `(ctx) => string` | `"METHOD url"` | Identity of a request (`ctx` = `{ method, url, headers }`) |
 
 - **Nothing is kept afterwards.** Once the call ends, the next one goes to the network again. Keeping a response for later is the job of `CacheSubscriber`; the two work together (cache first, then deduplication).
 - **The first request is the leader, the others are followers.** Followers share the leader's outcome: the response, or the error.
 - **Cancelling the leader does not cancel the followers**: one of them takes over and makes the call.
 - **A follower cancelled while waiting** is rejected as cancelled when the leader ends. A `signal` you pass explicitly interrupts the wait at once.
 - **Followers receive the same response object**: treat `response.data` as read-only.
-- **Different users: set `keyGenerator`.** As with the cache, the default key ignores who is asking. If the response depends on the user or language, include it, or a response can be shared between users.
+- **Different users: set `keyGenerator`** (second argument: `new DeduplicationSubscriber({}, myKeyGenerator)`). As with the cache, the default key ignores who is asking. If the response depends on the user or language, include it, or a response can be shared between users.
 - `subscriber.pending` gives the number of distinct requests currently in flight.
 
 - **Sub requests are never shared.** A request of type `RequestType.SUB`, such as the replay made by `AuthRefreshSubscriber`, always goes to the network.
@@ -284,12 +327,15 @@ Limits how many requests leave your app per time window (sliding window, one bud
 ```typescript
 import { RateLimitSubscriber, RateLimitError } from '@wlindabla/http_client';
 
-dispatcher.addSubscriber(new RateLimitSubscriber({
-  limit: 5,            // 5 requests ...
-  intervalMs: 1000,    // ... per second
-  maxWaitMs: 2000,     // wait up to 2 s for a slot, refuse beyond that
-  onThrottle: (key, delayMs) => console.warn(`${key}: waiting ${delayMs} ms`),
-}));
+dispatcher.addSubscriber(new RateLimitSubscriber(
+  {
+    limit: 5,          // 5 requests ...
+    intervalMs: 1000,  // ... per second
+    maxWaitMs: 2000,   // wait up to 2 s for a slot, refuse beyond that
+  },
+  undefined,           // keyGenerator: default (one budget per host)
+  (key, delayMs) => console.warn(`${key}: waiting ${delayMs} ms`),   // onThrottle
+));
 
 try {
   await new FetchRequest(undefined, dispatcher, { url: 'https://api.example.com/search' }).handle();
@@ -314,7 +360,7 @@ How it behaves:
 - **Cache hits, shared calls and mock responses.** Placed after `CacheSubscriber` and `DeduplicationSubscriber`: a response served from the cache, or shared with an identical in-flight request, does not use the budget.
 - **Retries are not counted.** The limit counts requests, not the retry attempts of one request.
 - **Circuit breaker.** Registered before `CircuitBreakerSubscriber` (priority 6 against 5): a refused call never counts as a server failure.
-- **Several hosts.** Each origin has its own budget. Use `keyGenerator: (url) => ...` for another grouping, for example one budget per API key.
+- **Several hosts.** Each origin has its own budget. Give a `keyGenerator` (second argument, `(url) => string`) for another grouping, for example one budget per API key. The third argument, `onThrottle(key, delayMs)`, is called when a request has to wait (logs, metrics).
 - **Server 429.** When the server answers `429` with a `Retry-After` header (seconds or an HTTP date), the budget of that host is paused until then: later calls wait, or are refused with `RateLimitError` if the pause is longer than `maxWaitMs`. Turn it off with `respectRetryAfter: false`. The 429 answers that your `retryStrategy` retries inside one request are handled by that strategy.
 - `limiter.reset()` gives the budget back and lifts a pause (all keys, or `reset(key)` for one).
 
@@ -340,7 +386,8 @@ await new FetchRequest(undefined, dispatcher, {
 
 - **One key per request.** The key is created once, before the retry loop: every attempt of the same request carries the **same** key. Two separate requests get two different keys.
 - **Your own key wins.** A header already on the request is kept: `headers: { 'Idempotency-Key': orderId }`.
-- Options: `methods` (default `['POST', 'PATCH']`), `header` (default `Idempotency-Key`), `generator` (default `crypto.randomUUID()`), `origins` (default: every origin), `priority`.
+- Options: `methods` (default `['POST', 'PATCH']`), `header` (default `Idempotency-Key`), `origins` (default: every origin), `priority`.
+- Second constructor argument, `generator: () => string` (default `crypto.randomUUID()`): `new IdempotencyKeySubscriber({}, () => myId())`.
 
 ---
 
@@ -354,20 +401,24 @@ import { AuthSubscriber, AuthRefreshSubscriber } from '@wlindabla/http_client';
 
 const dispatcher = new NodeEventDispatcher();
 dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.accessToken }));
-dispatcher.addSubscriber(new AuthRefreshSubscriber({
+dispatcher.addSubscriber(new AuthRefreshSubscriber(
+  { origins: ['https://api.example.com'] },     // options: plain values only
   dispatcher,                                   // the replay goes through this same dispatcher
-  refresh: async () => {
+  async () => {                                 // refresh: gets a new token
     const { accessToken } = await api.post('/token/refresh', { refreshToken: store.refreshToken });
     store.accessToken = accessToken;            // AuthSubscriber reads the new token from the store
   },
-  onRefreshFailed: () => router.navigate('/login'),
-}));
+  undefined,                                    // delegate of the replayed request: default
+  () => router.navigate('/login'),              // onRefreshFailed
+));
 ```
+
+Constructor: `new AuthRefreshSubscriber(options, dispatcher, refresh, delegate?, onRefreshFailed?)`.
 
 If `refresh()` **returns** the new token, the subscriber puts it on the replayed request itself, so you do not need `AuthSubscriber`:
 
 ```typescript
-new AuthRefreshSubscriber({ dispatcher, refresh: async () => (await api.refresh()).accessToken });
+new AuthRefreshSubscriber({}, dispatcher, async () => (await api.refresh()).accessToken);
 ```
 
 How it behaves:
@@ -379,7 +430,8 @@ How it behaves:
 - **Cache.** The cache sees the replayed response, never the 401.
 - **Deduplication.** `DeduplicationSubscriber` ignores sub requests, so a replayed `GET` never waits for the original one.
 - **Body.** The body is sent again: a one-shot stream body cannot be replayed.
-- Options: `statusCodes` (default `[401]`), `header` (default `Authorization`, removed from the replay), `scheme` (default `Bearer`), `origins`, `delegate`, `priority`.
+- Options: `statusCodes` (default `[401]`), `header` (default `Authorization`, removed from the replay), `scheme` (default `Bearer`), `origins`, `priority`.
+- Constructor arguments: `dispatcher` (required, the one the subscriber is added to), `refresh` (required), `delegate` (default: the silent `DefaultFetchDelegate`), `onRefreshFailed`.
 
 ---
 

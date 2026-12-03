@@ -25,12 +25,19 @@ import { createEventDispatcher } from '../helpers/dispatcher';
 import { MockFetchDelegate } from "../mocks";
 import { mockFetch, mockFetchJson, mockFetchReject, mockFetchHanging, jsonResponse } from '../helpers/mock-fetch';
 
+/**
+ * A real FetchRequest to give to the event classes (they expect a FetchRequestInterface:
+ * url, method, isCancelled, handle(), cancel()). A web `Request` has none of these but `url`.
+ */
+const makeRequest = (url = 'https://api.example.com/test') =>
+    new FetchRequest(undefined, createEventDispatcher() as any, { url });
+
 
 
 describe('HTTP Events', () => {
     describe('FetchRequestEvent', () => {
         it('should create event with correct properties', () => {
-            const mockRequest = new FetchRequest('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const mockOptions= { url:"https://api.example.com/test", method: 'GET' };
             const resolve = vi.fn();
             const reject = vi.fn();
@@ -51,7 +58,7 @@ describe('HTTP Events', () => {
         });
 
         it('should allow URL modification', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const resolve = vi.fn();
             const reject = vi.fn();
 
@@ -68,7 +75,7 @@ describe('HTTP Events', () => {
         });
 
         it('should merge fetch options correctly', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const resolve = vi.fn();
             const reject = vi.fn();
 
@@ -94,7 +101,7 @@ describe('HTTP Events', () => {
         });
 
         it('should call resolve when resolve() is called', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const resolve = vi.fn();
             const reject = vi.fn();
 
@@ -117,7 +124,7 @@ describe('HTTP Events', () => {
 
     describe('FetchResponseEvent', () => {
         it('should create and modify response', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const mockResponse = new HttpResponse(new Response(),{ test: 'data' });
 
             const event = new FetchResponseEvent(
@@ -136,7 +143,7 @@ describe('HTTP Events', () => {
 
     describe('FetchRequestErrorEvent', () => {
         it('should handle error recovery', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const error = new Error('Test error');
 
             const event = new FetchRequestErrorEvent(
@@ -159,7 +166,7 @@ describe('HTTP Events', () => {
 
     describe('TerminateEvent', () => {
         it('should track request success', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const mockResponse = new  HttpResponse(new Response(),{ data: 'test' });
 
             const event = new TerminateEvent(
@@ -175,7 +182,7 @@ describe('HTTP Events', () => {
         });
 
         it('should track request failure', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = makeRequest();
             const error = new Error('Test error');
 
             const event = new TerminateEvent(

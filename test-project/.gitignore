@@ -1,0 +1,4 @@
+node_modules/
+*.tgz
+browser/dist/
+package-lock.json

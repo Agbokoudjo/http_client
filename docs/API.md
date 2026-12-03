@@ -485,12 +485,12 @@ Ready-made event subscribers, **opt-in**: the library never instantiates or regi
 | `ScopingSubscriber` | Base URI + default headers (origin-scoped) | `baseUri`, `headers` |
 | `AuthSubscriber` | Authentication header | `token`, `header`, `scheme`, `origins` |
 | `LoggerSubscriber` | One log line in, one out (no headers, no body) | logger (`console` by default) |
-| `CacheSubscriber` | Response cache for `GET` | `storage`, `ttlMs`, `keyGenerator`, `respectCacheControl` |
-| `DeduplicationSubscriber` | Merges identical concurrent `GET` requests into one network call | `methods`, `keyGenerator` |
-| `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | `failureThreshold`, `resetTimeoutMs`, `keyGenerator` |
-| `RateLimitSubscriber` | Keeps outgoing requests under a quota (waits or refuses), respects 429 Retry-After | `limit`, `intervalMs`, `maxWaitMs`, `respectRetryAfter`, `keyGenerator` |
-| `IdempotencyKeySubscriber` | Adds an `Idempotency-Key` header, same key on every retry | `methods`, `header`, `generator`, `origins` |
-| `AuthRefreshSubscriber` | Refreshes the token on 401 and replays the request once | `dispatcher`, `refresh`, `statusCodes`, `onRefreshFailed`, `origins` |
+| `CacheSubscriber` | Response cache for `GET` | options: `ttlMs`, `methods`, `respectCacheControl`; arguments: `storage`, `keyGenerator` |
+| `DeduplicationSubscriber` | Merges identical concurrent `GET` requests into one network call | options: `methods`; argument: `keyGenerator` |
+| `CircuitBreakerSubscriber` | Stops calling a host that keeps failing | options: `failureThreshold`, `resetTimeoutMs`; arguments: `keyGenerator`, `isFailureStatus`, `onStateChange` |
+| `RateLimitSubscriber` | Keeps outgoing requests under a quota (waits or refuses), respects 429 Retry-After | options: `limit`, `intervalMs`, `maxWaitMs`, `respectRetryAfter`; arguments: `keyGenerator`, `onThrottle` |
+| `IdempotencyKeySubscriber` | Adds an `Idempotency-Key` header, same key on every retry | options: `methods`, `header`, `origins`; argument: `generator` |
+| `AuthRefreshSubscriber` | Refreshes the token on 401 and replays the request once | options: `statusCodes`, `header`, `scheme`, `origins`; arguments: `dispatcher`, `refresh`, `delegate`, `onRefreshFailed` |
 | `MockResponseSubscriber` | Canned responses without network, for tests | routes `{ method, url, response, times }`, `onUnmatched` |
 
 Also exported: `MemoryCacheStorage`, `CacheStorageInterface`, `CacheEntry`, `CircuitOpenError`.

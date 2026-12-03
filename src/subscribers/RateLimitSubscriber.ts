@@ -72,8 +72,8 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
     /**
      * 
      * @param options RateLimitSubscriberOptions 
-     * @param __keyGenerator Called when a request has to wait (logging, metrics). Errors thrown here are ignored.
-     * @param __onThrottle Limit identity. Default: the URL origin (one budget per host).
+     * @param __keyGenerator Limit identity. Default: the URL origin (one budget per host).
+     * @param __onThrottle Called when a request has to wait (logging, metrics). Errors thrown here are ignored.
      */
     constructor(
         options: RateLimitSubscriberOptions = {},

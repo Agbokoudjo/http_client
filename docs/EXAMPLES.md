@@ -266,16 +266,18 @@ dispatcher.addSubscriber(new AuthSubscriber({
   token: () => sessionStorage.getItem('jwt'),
   origins: [API],                       // never send the token to another host
 }));
-dispatcher.addSubscriber(new CacheSubscriber({
-  ttlMs: 30_000,
+dispatcher.addSubscriber(new CacheSubscriber(
+  { ttlMs: 30_000 },
+  undefined,                            // storage: default (memory)
   // the response depends on the user: include it in the key
-  keyGenerator: ({ method, url }) => `${sessionStorage.getItem('userId')} ${method} ${url}`,
-}));
-dispatcher.addSubscriber(new CircuitBreakerSubscriber({
-  failureThreshold: 5,
-  resetTimeoutMs: 30_000,
-  onStateChange: (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),
-}));
+  ({ method, url }) => `${sessionStorage.getItem('userId')} ${method} ${url}`,
+));
+dispatcher.addSubscriber(new CircuitBreakerSubscriber(
+  { failureThreshold: 5, resetTimeoutMs: 30_000 },
+  undefined,                            // keyGenerator: default (one circuit per host)
+  undefined,                            // isFailureStatus: default (status >= 500)
+  (key, from, to) => console.warn(`circuit ${key}: ${from} → ${to}`),
+));
 
 const retryStrategy = new GenericRetryStrategy({
   delayMs: 500,
@@ -373,14 +375,15 @@ export function createApiClient({
     token: () => tokens.getAccessToken(),
     origins: [api],                         // never send the token to another host
   }));
-  dispatcher.addSubscriber(new AuthRefreshSubscriber({
+  dispatcher.addSubscriber(new AuthRefreshSubscriber(
+    { origins: [api] },
     dispatcher,                             // the replay goes through this same dispatcher
-    refresh: () => tokens.refresh(),
-    origins: [api],
-    onRefreshFailed: () => tokens.logout(),
-  }));
-  dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000, keyGenerator: perUser }));
-  dispatcher.addSubscriber(new DeduplicationSubscriber({ keyGenerator: perUser }));
+    () => tokens.refresh(),                 // gets a new token (called once at a time)
+    undefined,                              // delegate of the replayed request: default
+    () => tokens.logout(),                  // called when the refresh fails
+  ));
+  dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }, undefined, perUser));
+  dispatcher.addSubscriber(new DeduplicationSubscriber({}, perUser));
   dispatcher.addSubscriber(new RateLimitSubscriber({
     ...rateLimit,
     maxWaitMs: 5_000,                       // wait up to 5 s for a free slot, then refuse

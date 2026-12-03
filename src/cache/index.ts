@@ -12,7 +12,6 @@
  * @company INTERNATIONALES WEB APPS & SERVICES
  * @phone +229 0167 25 18 86
  * @linkedin https://www.linkedin.com/in/internationales-web-apps-services-120520193/
- * @package https://github.com/Agbokoudjo/form_validator
  * @version 1.0.0
  * @license MIT
  */

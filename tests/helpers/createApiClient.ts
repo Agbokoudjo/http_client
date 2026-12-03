@@ -54,15 +54,15 @@ export function createApiClient({
     token: () => tokens.getAccessToken(),
     origins: [api],                         // never send the token to another host
   }));
-  dispatcher.addSubscriber(new AuthRefreshSubscriber({
-    origins: [api],
-  },
-   dispatcher,                             // the replay goes through this same dispatcher
-   () => tokens.refresh(),
-   undefined,
-  () => tokens.logout()));
-  dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000},undefined, perUser ));
-  dispatcher.addSubscriber(new DeduplicationSubscriber(undefined, perUser));
+  dispatcher.addSubscriber(new AuthRefreshSubscriber(
+    { origins: [api] },
+    dispatcher,                             // the replay goes through this same dispatcher
+    () => tokens.refresh(),                 // gets a new token (called once at a time)
+    undefined,                              // delegate of the replayed request: default
+    () => tokens.logout(),                  // called when the refresh fails
+  ));
+  dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000 }, undefined, perUser));
+  dispatcher.addSubscriber(new DeduplicationSubscriber({}, perUser));
   dispatcher.addSubscriber(new RateLimitSubscriber({
     ...rateLimit,
     maxWaitMs: 5_000,                       // wait up to 5 s for a free slot, then refuse

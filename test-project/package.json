@@ -1,0 +1,22 @@
+{
+  "name": "http-client-test-project",
+  "private": true,
+  "type": "module",
+  "description": "Real-world checks of @wlindabla/http_client: a Node server, a Node client and a browser page.",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "server": "node server/server.mjs",
+    "check": "node node/run.mjs",
+    "check:cjs": "node node/cjs-check.cjs",
+    "check:public": "node node/public.mjs",
+    "build:browser": "node scripts/build-browser.mjs",
+    "test:all": "node scripts/test-all.mjs"
+  },
+  "dependencies": {
+    "@wlindabla/event_dispatcher": "^1.2.5",
+    "@wlindabla/http_client": "file:wlindabla-http_client-3.0.0.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

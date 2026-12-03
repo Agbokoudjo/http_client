@@ -21,12 +21,6 @@ export interface DeduplicationKeyContext {
 export interface DeduplicationSubscriberOptions {
     /** Methods that are merged. Default ['GET', 'HEAD'] (safe methods only). */
     methods?: string[];
-    /**
-     * Identity of a request. Default `"METHOD url"`.
-     * IMPORTANT: if the response depends on who is asking (user, language…), include it here,
-     * otherwise a response can be shared between different users.
-     */
-    keyGenerator?: (context: DeduplicationKeyContext) => string;
     /** Priority of the REQUEST listener. Default 8 (after CacheSubscriber, before CircuitBreakerSubscriber). */
     priority?: number;
 }
@@ -65,9 +59,16 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
     private readonly inFlight = new Map<string, Flight>();
     private readonly leaders = new WeakMap<FetchRequestInterface, Flight>();
 
-    constructor(options: DeduplicationSubscriberOptions = {}) {
+    /**
+     * 
+     * @param options DeduplicationSubscriberOptions
+     * @param __keyGenerator Identity of a request. Default `"METHOD url"`. IMPORTANT: if the response depends on who is asking (user, language…), include it here, otherwise a response can be shared between different users.
+     */
+    constructor(
+        options: DeduplicationSubscriberOptions = {},
+        __keyGenerator?: (context: DeduplicationKeyContext) => string) {
         this.methods = new Set((options.methods ?? ['GET', 'HEAD']).map((m) => m.toUpperCase()));
-        this.keyGenerator = options.keyGenerator ?? ((c) => `${c.method} ${c.url}`);
+        this.keyGenerator = __keyGenerator ?? ((c) => `${c.method} ${c.url}`);
         this.priority = options.priority ?? 8;
     }
 

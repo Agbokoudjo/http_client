@@ -20,12 +20,6 @@ export interface CircuitBreakerSubscriberOptions {
     failureThreshold?: number;
     /** How long the circuit stays open before one trial call is allowed (ms). Default 30000. */
     resetTimeoutMs?: number;
-    /** Which responses count as a failure. Default: status >= 500. */
-    isFailureStatus?: (status: number) => boolean;
-    /** Circuit identity. Default: the URL origin (one circuit per host). */
-    keyGenerator?: (url: string) => string;
-    /** Called on every state change (logging, metrics). Errors thrown here are ignored. */
-    onStateChange?: (key: string, from: CircuitState, to: CircuitState) => void;
     /** Priority of the REQUEST listener. Default 5 (after CacheSubscriber, so a cache hit is never blocked). */
     priority?: number;
 }
@@ -60,15 +54,27 @@ export class CircuitBreakerSubscriber implements EventSubscriberInterface {
     private readonly resetTimeoutMs: number;
     private readonly isFailureStatus: (status: number) => boolean;
     private readonly keyGenerator: (url: string) => string;
-    private readonly onStateChange?: CircuitBreakerSubscriberOptions['onStateChange'];
+    private readonly onStateChange?: (key: string, from: CircuitState, to: CircuitState) => void ;
     private readonly priority: number;
 
-    constructor(options: CircuitBreakerSubscriberOptions = {}) {
+    /**
+     * 
+     * @param options 
+     * @param __keyGenerator  Circuit identity. Default: the URL origin (one circuit per host).
+     * @param __isFailureStatus   Which responses count as a failure. Default: status >= 500. 
+     * @param __onStateChange Called on every state change (logging, metrics). Errors thrown here are ignored.
+     */
+    constructor(
+        options: CircuitBreakerSubscriberOptions = {},
+        __keyGenerator?: (url: string) => string,
+        __isFailureStatus?: (status: number) => boolean,
+        __onStateChange?: (key: string, from: CircuitState, to: CircuitState) => void
+        ) {
         this.failureThreshold = Math.max(1, options.failureThreshold ?? 5);
         this.resetTimeoutMs = Math.max(0, options.resetTimeoutMs ?? 30_000);
-        this.isFailureStatus = options.isFailureStatus ?? ((s) => s >= 500);
-        this.keyGenerator = options.keyGenerator ?? ((url) => new URL(url).origin);
-        this.onStateChange = options.onStateChange;
+        this.isFailureStatus =__isFailureStatus ?? ((s) => s >= 500);
+        this.keyGenerator =__keyGenerator ?? ((url) => new URL(url).origin);
+        this.onStateChange = __onStateChange;
         this.priority = options.priority ?? 5;
     }
 

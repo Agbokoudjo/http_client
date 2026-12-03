@@ -107,8 +107,8 @@ describe('RateLimitSubscriber', () => {
 
     it('keeps one budget per key (default key: the host)', async () => {
         const limiter = new RateLimitSubscriber({
-            limit: 1, intervalMs: 1000, maxWaitMs: 0, keyGenerator: (url) => new URL(url).pathname.split('/')[1]!,
-        });
+            limit: 1, intervalMs: 1000, maxWaitMs: 0
+        },(url) => new URL(url).pathname.split('/')[1]!);
         const call = caller([limiter]);
         await call('/a/1');
         await call('/b/1'); // other key: own budget
@@ -134,8 +134,8 @@ describe('RateLimitSubscriber', () => {
     it('calls onThrottle with the key and the delay when a request waits', async () => {
         const seen: Array<[string, number]> = [];
         const call = caller([new RateLimitSubscriber({
-            limit: 1, intervalMs: 150, onThrottle: (k, d) => { seen.push([k, d]); },
-        })]);
+            limit: 1, intervalMs: 150
+        },undefined,(k, d) => { seen.push([k, d]); })]);
         await Promise.all([call('/1'), call('/2')]);
         expect(seen).toHaveLength(1);
         expect(seen[0]![0]).toBe(origin);
@@ -208,8 +208,8 @@ describe('RateLimitSubscriber', () => {
 
         it('only pauses the key that received the 429', async () => {
             const limiter = new RateLimitSubscriber({
-                limit: 100, intervalMs: 1000, maxWaitMs: 0, keyGenerator: (url) => new URL(url).pathname.split('/')[1]!,
-            });
+                limit: 100, intervalMs: 1000, maxWaitMs: 0,
+            },(url) => new URL(url).pathname.split('/')[1]!);
             const call = caller([limiter]);
             await call('/limited/1');
             await call('/other/1'); // another key: not paused

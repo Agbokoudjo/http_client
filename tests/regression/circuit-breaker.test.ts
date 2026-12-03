@@ -132,8 +132,8 @@ describe('CircuitBreakerSubscriber', () => {
     it('circuits are independent per key', async () => {
         status = 500;
         const b = new CircuitBreakerSubscriber({
-            failureThreshold: 1, keyGenerator: (u) => new URL(u).pathname.split('/')[1],
-        });
+            failureThreshold: 1,
+        },(u) => new URL(u).pathname.split('/')[1]);
         const call = setup(b);
         await call('/a/1');
         expect(b.getState('a')).toBe('open');
@@ -146,8 +146,7 @@ describe('CircuitBreakerSubscriber', () => {
         const seen: string[] = [];
         const b = new CircuitBreakerSubscriber({
             failureThreshold: 1, resetTimeoutMs: 60,
-            onStateChange: (_k, from, to) => { seen.push(`${from}>${to}`); throw new Error('ignored'); },
-        });
+        },undefined,undefined,(_k, from, to) => { seen.push(`${from}>${to}`); throw new Error('ignored'); });
         const call = setup(b);
         await call();
         await sleep(90);

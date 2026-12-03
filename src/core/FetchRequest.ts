@@ -94,7 +94,7 @@ export class FetchRequest implements FetchRequestInterface {
 
             this.fetchDelegate.requestStarted(this);
             
-             if (requestEvent.getUrl() !== this._fetchRequestOptions.url) {
+            if (requestEvent.getUrl() !== this._fetchRequestOptions.url) {
                 this._fetchRequestOptions.url = requestEvent.getUrl();
             }
 
@@ -258,7 +258,7 @@ export class FetchRequest implements FetchRequestInterface {
             }
         );
 
-        // Vérifier si event.preventDefault() a été appelé
+        // Check whether event.preventDefault() has been called
         if (event.isDefaultPrevented()) {
             this.fetchDelegate.requestPreventedHandlingResponse(this, event.getResponse());
         } else if (fetchResponse.succeeded || fetchResponse.serverInfo) {
@@ -342,8 +342,6 @@ export class FetchRequest implements FetchRequestInterface {
     public get isCancelled(): boolean {
         return this._isCancelled;
     }
-
-
 }
 
 /**
@@ -458,8 +456,8 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         fetchParams.body = isFormData ? data : JSON.stringify(data);
     }
 
-    // Signal fourni par l'appelant (FetchRequest.cancel() ou l'utilisateur) :
-    // il est propagé à CHAQUE tentative, en plus du timeout.
+    // Signal provided by the caller (FetchRequest.cancel() or the user):
+    // it is propagated to EACH attempt, in addition to the timeout.
     const userSignal = fetchRequestOptions.signal ?? undefined;
 
     const retryStrategy = fetchRequestOptions.retryStrategy;
@@ -526,7 +524,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
             }
 
             if (userSignal?.aborted) {
-                // Annulation voulue par l'appelant : jamais de nouvelle tentative.
+                // Cancellation initiated by the caller: no retry.
                 throw new HttpFetchError("Request was cancelled by user", url, { cause: error });
             }
 
@@ -558,7 +556,7 @@ export async function safeFetch<K extends HttpResponseType = "json">(
         }
     }
 
-    throw new HttpFetchError("Unexpected fallthrough in httpFetchHandler", url);
+    throw new HttpFetchError("Unexpected fallthrough in safeFetch", url);
 }
 
 /**

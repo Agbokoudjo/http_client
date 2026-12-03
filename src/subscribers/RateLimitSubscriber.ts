@@ -29,10 +29,6 @@ export interface RateLimitSubscriberOptions {
      * so every later call to the same host waits (or is refused, see maxWaitMs). Default true.
      */
     respectRetryAfter?: boolean;
-    /** Limit identity. Default: the URL origin (one budget per host). */
-    keyGenerator?: (url: string) => string;
-    /** Called when a request has to wait (logging, metrics). Errors thrown here are ignored. */
-    onThrottle?: (key: string, delayMs: number) => void;
     /**
      * Priority of the REQUEST listener. Default 6: after CacheSubscriber (10) and
      * DeduplicationSubscriber (8), so a cache hit or a shared call never uses the budget,
@@ -70,16 +66,26 @@ export class RateLimitSubscriber implements EventSubscriberInterface {
     private readonly maxWaitMs: number;
     private readonly respectRetryAfter: boolean;
     private readonly keyGenerator: (url: string) => string;
-    private readonly onThrottle?: RateLimitSubscriberOptions['onThrottle'];
+    private readonly onThrottle?:(key: string, delayMs: number) => void;
     private readonly priority: number;
 
-    constructor(options: RateLimitSubscriberOptions = {}) {
+    /**
+     * 
+     * @param options RateLimitSubscriberOptions 
+     * @param __keyGenerator Called when a request has to wait (logging, metrics). Errors thrown here are ignored.
+     * @param __onThrottle Limit identity. Default: the URL origin (one budget per host).
+     */
+    constructor(
+        options: RateLimitSubscriberOptions = {},
+        __keyGenerator?: (url: string) => string,
+        __onThrottle?: (key: string, delayMs: number) => void
+        ) {
         this.limit = Math.max(1, Math.floor(options.limit ?? 10));
         this.intervalMs = Math.max(1, options.intervalMs ?? 1000);
         this.maxWaitMs = Math.max(0, options.maxWaitMs ?? 30_000);
         this.respectRetryAfter = options.respectRetryAfter ?? true;
-        this.keyGenerator = options.keyGenerator ?? ((url) => new URL(url).origin);
-        this.onThrottle = options.onThrottle;
+        this.keyGenerator =__keyGenerator ?? ((url) => new URL(url).origin);
+        this.onThrottle = __onThrottle;
         this.priority = options.priority ?? 6;
     }
 

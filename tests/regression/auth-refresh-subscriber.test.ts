@@ -48,10 +48,10 @@ const setup = (extra: any[] = [], refreshOptions: Record<string, unknown> = {}) 
     dispatcher.addSubscriber(new AuthSubscriber({ token: () => store.token }));
     extra.forEach((s) => dispatcher.addSubscriber(s));
     dispatcher.addSubscriber(new AuthRefreshSubscriber({
-        dispatcher: dispatcher as any,
-        refresh: async () => { refreshCalls++; await new Promise((r) => setTimeout(r, 30)); store.token = 'good'; },
         ...refreshOptions,
-    }));
+    }, 
+    dispatcher as any,
+    async () => { refreshCalls++; await new Promise((r) => setTimeout(r, 30)); store.token = 'good'; },));
     return (path = '/x', options: Record<string, unknown> = {}): Promise<any> =>
         new FetchRequest(new MockFetchDelegate(), dispatcher as any,
             { url: `${origin}${path}`, retryCount: 1, ...options } as any).handle();
@@ -69,9 +69,7 @@ describe('AuthRefreshSubscriber', () => {
 
     it('uses the token returned by refresh() when there is no AuthSubscriber', async () => {
         const dispatcher = new NodeEventDispatcher();
-        dispatcher.addSubscriber(new AuthRefreshSubscriber({
-            dispatcher: dispatcher as any, refresh: () => 'good',
-        }));
+        dispatcher.addSubscriber(new AuthRefreshSubscriber({},dispatcher as any, () => 'good'));
         const response = await new FetchRequest(new MockFetchDelegate(), dispatcher as any,
             { url: `${origin}/x`, headers: { Authorization: 'Bearer expired' } } as any).handle();
         expect(response.statusCode).toBe(200);

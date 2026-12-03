@@ -13,6 +13,7 @@
 import { 
     FetchBodyData, 
     FetchRequestOptions ,
+    HttpMethod 
  } from "../types";
 
 export interface FetchRequestInterface {
@@ -21,6 +22,7 @@ export interface FetchRequestInterface {
     readonly isCancelled: boolean;
     handle(): Promise<FetchResponseInterface>;
     cancel(): void;
+    readonly method: HttpMethod ;
 }
 
 export interface MapStatusToResponseTypeInterface {

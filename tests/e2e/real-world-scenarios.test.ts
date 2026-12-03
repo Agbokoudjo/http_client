@@ -8,9 +8,11 @@ import {
     FetchRequest,
     HttpClientEvents,
     FetchRequestEvent,
+    FetchBeforeSendEvent,
     FetchResponseEvent,
     FetchRequestErrorEvent,
-    TerminateEvent
+    TerminateEvent,
+    FetchRequestInterface
 } from '../../src';
 
 import type { EventDispatcherInterface } from '@wlindabla/event_dispatcher';
@@ -48,7 +50,7 @@ describe('E2E: E-commerce Application', () => {
         authToken = null;
 
         // Système d'authentification automatique
-        dispatcher.addListener(HttpClientEvents.BEFORE_SEND, (event: FetchRequestEvent) => {
+        dispatcher.addListener(HttpClientEvents.BEFORE_SEND, (event: FetchBeforeSendEvent) => {
             if (authToken) {
                 event.mergeFetchOptions({
                     headers: {
@@ -59,8 +61,8 @@ describe('E2E: E-commerce Application', () => {
         });
 
         // Logging des requêtes
-        dispatcher.addListener(HttpClientEvents.REQUEST, (event: FetchRequestEvent) => {
-            console.log(`[Request] ${event.getRequest().method} ${event.getUrl()}`);
+        dispatcher.addListener(HttpClientEvents.REQUEST, (event: FetchBeforeSendEvent) => {
+            console.log(`[Request] ${event.getFetchOptions().method} ${event.getUrl()}`);
         });
 
         // Gestion des erreurs d'authentification
@@ -193,7 +195,7 @@ describe('E2E: Progressive Web App with Caching', () => {
 
         // Sauvegarder dans le cache après réponse
         dispatcher.addListener(HttpClientEvents.RESPONSE, (event: FetchResponseEvent) => {
-            const url = event.getRequest().url;
+            const url = event.getRequest().url.toString();
             const response = event.getResponse();
 
             if (event.getRequest().method === 'GET' && response.succeeded) {
@@ -206,7 +208,7 @@ describe('E2E: Progressive Web App with Caching', () => {
 
         // Fallback en cas d'erreur réseau
         dispatcher.addListener(HttpClientEvents.ERROR, (event: FetchRequestErrorEvent) => {
-            const url = event.getRequest().url;
+            const url = event.getRequest().url.toString();
 
             if (event.getError().message.includes('Network') && cache.has(url)) {
                 console.log(`[Cache] Network error, using stale cache: ${url}`);
@@ -340,7 +342,7 @@ describe('E2E: API with Rate Limiting', () => {
         });
 
         // Custom retry avec exponential backoff
-        let retryAttempts = new Map<Request, number>();
+        let retryAttempts = new Map<FetchRequestInterface, number>();
 
         dispatcher.addListener(HttpClientEvents.ERROR, (event: FetchRequestErrorEvent) => {
             const request = event.getRequest();
@@ -395,7 +397,7 @@ describe('E2E: Analytics and Monitoring', () => {
         failedRequests: number;
         averageResponseTime: number;
         errorsByType: Map<string, number>;
-        requestTimes: Map<Request, number>;
+        requestTimes: Map<FetchRequestInterface, number>;
     };
 
     beforeEach(() => {

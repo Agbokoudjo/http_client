@@ -103,7 +103,7 @@ describe('CacheSubscriber', () => {
     });
 
     it('keyGenerator separates users', async () => {
-        const get = client(new CacheSubscriber({ keyGenerator: (c) => `${c.headers.get('x-user')} ${c.url}` }));
+        const get = client(new CacheSubscriber(undefined,undefined,(c) => `${c.headers.get('x-user')} ${c.url}`));
         await get('/x', { headers: { 'x-user': 'a' } });
         await get('/x', { headers: { 'x-user': 'b' } });
         await get('/x', { headers: { 'x-user': 'a' } });
@@ -112,7 +112,7 @@ describe('CacheSubscriber', () => {
 
     it('a failing storage never breaks the request', async () => {
         const boom = () => { throw new Error('storage down'); };
-        const get = client(new CacheSubscriber({ storage: { get: boom, set: boom, delete: boom } }));
+        const get = client(new CacheSubscriber(undefined,{ get: boom, set: boom, delete: boom }));
         await expect(get('/x')).resolves.toBeDefined();
         await expect(get('/x')).resolves.toBeDefined();
         expect(hits).toBe(2);
@@ -120,7 +120,7 @@ describe('CacheSubscriber', () => {
 
     it('MemoryCacheStorage evicts the oldest entry', async () => {
         const storage = new MemoryCacheStorage(2);
-        const get = client(new CacheSubscriber({ storage }));
+        const get = client(new CacheSubscriber(undefined, storage));
         await get('/a'); await get('/b'); await get('/c');
         expect(storage.size).toBe(2);
         await get('/a'); // evicted → network again

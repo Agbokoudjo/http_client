@@ -73,7 +73,7 @@ describe('IdempotencyKeySubscriber', () => {
     });
 
     it('supports a custom header, generator, method list and origin allow-list', async () => {
-        await run([new IdempotencyKeySubscriber({ header: 'X-Request-Id', generator: () => 'fixed', methods: ['PUT'] })],
+        await run([new IdempotencyKeySubscriber({ header: 'X-Request-Id',methods: ['PUT']}, () => 'fixed')],
             { methodSend: 'PUT', data: {} });
         await run([new IdempotencyKeySubscriber({ origins: ['https://api.other.com'] })], { methodSend: 'POST', data: {} });
         expect(seen[1]!.key).toBeUndefined(); // origin not listed
@@ -85,7 +85,7 @@ describe('IdempotencyKeySubscriber', () => {
         await new Promise<void>((r) => s2.listen(0, '127.0.0.1', r));
         const url = `http://127.0.0.1:${(s2.address() as AddressInfo).port}/`;
         const d = new NodeEventDispatcher();
-        d.addSubscriber(new IdempotencyKeySubscriber({ header: 'X-Request-Id', generator: () => 'fixed', methods: ['PUT'] }));
+        d.addSubscriber(new IdempotencyKeySubscriber({ header: 'X-Request-Id',methods: ['PUT'] },() => 'fixed'));
         await new FetchRequest(new MockFetchDelegate(), d as any, { url, methodSend: 'PUT', data: {} } as any).handle();
         s2.closeAllConnections?.(); s2.close();
         expect(got).toBe('fixed');

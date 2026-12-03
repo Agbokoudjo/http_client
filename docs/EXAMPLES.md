@@ -10,6 +10,7 @@
 - [Vanilla JavaScript (Browser)](#vanilla-javascript-browser)
 - [TypeScript (Browser)](#typescript-browser)
 - [Subscribers and retry strategy combined](#subscribers-and-retry-strategy-combined)
+- [Everything together: a production setup](#everything-together-a-production-setup)
 - [Node.js](#nodejs)
 - [React](#react)
 - [Angular](#angular)
@@ -308,6 +309,167 @@ Notes:
 - `POST` is not retried by default; add `retryMethods: ['GET', 'POST']` only if the endpoint is idempotent.
 - With a `retryStrategy`, it alone decides which statuses are retried (`retryOnStatusCode` is ignored).
 - To skip a subscriber, just do not add it: for instance leave out `CacheSubscriber` in a screen that must always show fresh data, by using a separate dispatcher.
+
+---
+
+## Everything together: a production setup
+
+All the opt-in subscribers in one API client: base URL, token, token refresh, cache, shared calls, quota, circuit breaker, safe `POST` retries and logs. The library registers none of them: you choose, here, what your application uses. **Remove the lines you do not need.**
+
+```typescript
+// api-client.ts
+import {
+  FetchRequest,
+  LoggerSubscriber,
+  ScopingSubscriber,
+  AuthSubscriber,
+  AuthRefreshSubscriber,
+  CacheSubscriber,
+  DeduplicationSubscriber,
+  RateLimitSubscriber,
+  CircuitBreakerSubscriber,
+  IdempotencyKeySubscriber,
+  GenericRetryStrategy,
+  type LoggerLike,
+  type FetchRequestOptions,
+} from '@wlindabla/http_client';
+import { NodeEventDispatcher } from '@wlindabla/event_dispatcher/node'; // browser: use the browser dispatcher
+
+/** What the client needs to know about the signed-in user. */
+export interface Tokens {
+  getAccessToken(): string | null;
+  /** Gets a new access token and stores it (called once, even if ten requests get a 401). */
+  refresh(): Promise<void>;
+  userId(): string;
+  logout(): void;
+}
+
+export interface ApiClientConfig {
+  /** Origin of the API, e.g. https://api.example.com */
+  api: string;
+  tokens: Tokens;
+  logger?: LoggerLike;
+  rateLimit?: { limit: number; intervalMs: number };
+}
+
+export function createApiClient({
+  api,
+  tokens,
+  logger = console,
+  rateLimit = { limit: 10, intervalMs: 1000 },
+}: ApiClientConfig) {
+  const dispatcher = new NodeEventDispatcher();
+
+  // The same key everywhere the response depends on the user.
+  const perUser = ({ method, url }: { method: string; url: string }) =>
+    `${tokens.userId()} ${method} ${url}`;
+
+  dispatcher.addSubscriber(new LoggerSubscriber(logger));
+  dispatcher.addSubscriber(new ScopingSubscriber({
+    baseUri: `${api}/v1/`,
+    headers: { 'X-Client': 'web' },
+  }));
+  dispatcher.addSubscriber(new AuthSubscriber({
+    token: () => tokens.getAccessToken(),
+    origins: [api],                         // never send the token to another host
+  }));
+  dispatcher.addSubscriber(new AuthRefreshSubscriber({
+    dispatcher,                             // the replay goes through this same dispatcher
+    refresh: () => tokens.refresh(),
+    origins: [api],
+    onRefreshFailed: () => tokens.logout(),
+  }));
+  dispatcher.addSubscriber(new CacheSubscriber({ ttlMs: 30_000, keyGenerator: perUser }));
+  dispatcher.addSubscriber(new DeduplicationSubscriber({ keyGenerator: perUser }));
+  dispatcher.addSubscriber(new RateLimitSubscriber({
+    ...rateLimit,
+    maxWaitMs: 5_000,                       // wait up to 5 s for a free slot, then refuse
+  }));
+  dispatcher.addSubscriber(new CircuitBreakerSubscriber({
+    failureThreshold: 5,
+    resetTimeoutMs: 30_000,
+  }));
+  dispatcher.addSubscriber(new IdempotencyKeySubscriber());
+
+  const retryStrategy = new GenericRetryStrategy({
+    delayMs: 300,
+    maxDelayMs: 5_000,
+    statusCodes: [429, 502, 503, 504],
+  });
+
+  return function request<T = unknown>(path: string, options: Partial<FetchRequestOptions> = {}) {
+    return new FetchRequest(undefined, dispatcher, {
+      url: path,                            // relative: resolved by ScopingSubscriber
+      retryCount: 3,
+      retryStrategy,
+      ...options,
+    } as FetchRequestOptions).handle() as Promise<{ data: T; statusCode: number }>;
+  };
+}
+```
+
+Using it:
+
+```typescript
+import { CircuitOpenError, RateLimitError, HttpFetchError } from '@wlindabla/http_client';
+
+const request = createApiClient({
+  api: 'https://api.example.com',
+  tokens: {
+    getAccessToken: () => sessionStorage.getItem('accessToken'),
+    refresh: async () => {
+      const res = await fetch('/auth/refresh', { method: 'POST', credentials: 'include' });
+      sessionStorage.setItem('accessToken', (await res.json()).accessToken);
+    },
+    userId: () => sessionStorage.getItem('userId') ?? 'anonymous',
+    logout: () => { sessionStorage.clear(); location.assign('/login'); },
+  },
+});
+
+try {
+  const { data } = await request<{ id: number }[]>('users');            // GET https://api.example.com/v1/users
+  await request('orders', { methodSend: 'POST', data: { item: 42 }, retryMethods: ['POST'] });
+} catch (error) {
+  if (error instanceof CircuitOpenError) showOfflineBanner(error.retryAfterMs); // the API keeps failing: nothing sent
+  else if (error instanceof RateLimitError) showToast('Too many requests, try again shortly'); // quota: nothing sent
+  else if (error instanceof HttpFetchError) showError(error.message);
+}
+```
+
+### What happens to one request
+
+For a `GET /v1/users` whose token has expired, in order:
+
+1. **Logger** notes the start. **Scoping** turns `users` into `https://api.example.com/v1/users`.
+2. **Cache** looks for the answer, then **Deduplication** looks for an identical call already in flight. If either finds one, the request ends here: no network call, no quota used.
+3. **Rate limit** takes a slot (it waits for one, up to 5 s, or refuses). Then the **circuit breaker** checks that the API is not known to be down.
+4. Just before sending, **Auth** adds the token and **Idempotency** adds its key on a `POST`.
+5. The server answers `401`. **AuthRefresh** calls `refresh()` once, even if ten requests failed together, and replays the request. The replay goes through steps 2 to 4 again, with the new token.
+6. The `200` answer is stored by the **Cache**, shared with any waiting twin by **Deduplication**, and **Logger** writes the end line (status and duration, never the token).
+
+### Why this order
+
+You do not need to remember it: each subscriber sets its own priority (higher runs first), and the order of `addSubscriber` calls does not matter between different priorities. It follows three rules:
+
+| Rule | How it shows |
+|---|---|
+| **Resolve the URL first**, so every key is absolute | `Scoping` (100) runs before `Cache` (10) and `Deduplication` (8) |
+| **Cheapest answer first**: a cache hit or a shared call must not use the quota or touch the circuit | `Cache` (10) → `Deduplication` (8) → `RateLimit` (6) → `CircuitBreaker` (5) |
+| **A refusal is not a server failure**, and a `401` is not an answer to keep | `RateLimit` (6) runs before the circuit (5). On `RESPONSE`, the circuit (0) records the answer, then `AuthRefresh` (−5) replaces the 401, then `Cache` (−10) stores the final response |
+
+| Event | Order (higher priority first) |
+|---|---|
+| `REQUEST` | Logger and AuthRefresh (1000) → Scoping (100) → Cache (10) → Deduplication (8) → RateLimit (6) → CircuitBreaker (5) → Mock (0) |
+| `BEFORE_SEND` | Scoping (100) → Auth (50) → Idempotency (40) → Logger (−1000, so it logs the final URL) |
+| `RESPONSE` | CircuitBreaker (0) → AuthRefresh (−5) → Cache (−10) |
+| `TERMINATE` | Deduplication (100, followers are waiting) → CircuitBreaker → Logger (−1000) |
+
+Two things to keep in mind:
+
+- **Several users on one page or server**: the cache key and the deduplication key must include the user (`perUser` above), or one user's answer can be served to another.
+- **A fresh-data screen**: use a second `createApiClient` without the cache, rather than adding options to the first.
+
+This exact client is tested in `tests/regression/full-stack.test.ts`: expired token with several requests (one refresh), cache and invalidation by a `POST`, shared calls, a `POST` retried with the same key, the quota spacing calls out, the circuit opening, a refresh failure, and a log without the token.
 
 ---
 

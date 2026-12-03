@@ -30,7 +30,7 @@ import { mockFetch, mockFetchJson, mockFetchReject, mockFetchHanging, jsonRespon
 describe('HTTP Events', () => {
     describe('FetchRequestEvent', () => {
         it('should create event with correct properties', () => {
-            const mockRequest = new Request('https://api.example.com/test');
+            const mockRequest = new FetchRequest('https://api.example.com/test');
             const mockOptions= { url:"https://api.example.com/test", method: 'GET' };
             const resolve = vi.fn();
             const reject = vi.fn();

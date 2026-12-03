@@ -131,7 +131,7 @@ describe('DeduplicationSubscriber', () => {
     }, 15000);
 
     it('keyGenerator separates users', async () => {
-        const { call } = setup(new DeduplicationSubscriber({ keyGenerator: (c) => `${c.headers.get('x-user')} ${c.url}` }));
+        const { call } = setup(new DeduplicationSubscriber(undefined,(c) => `${c.headers.get('x-user')} ${c.url}`));
         await Promise.all([
             call('/x', { headers: { 'x-user': 'a' } }),
             call('/x', { headers: { 'x-user': 'b' } }),

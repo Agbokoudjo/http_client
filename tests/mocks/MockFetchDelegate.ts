@@ -1,16 +1,16 @@
-import { FetchDelegateInterface } from "../../src";
+import { FetchDelegateInterface ,FetchRequestInterface} from "../../src";
 
 
 
 export class MockFetchDelegate implements FetchDelegateInterface {
     public calls: {
-        prepareRequest: Request[];
-        requestStarted: Request[];
-        requestFinished: Request[];
-        requestErrored: Array<{ request: Request; error: Error }>;
-        requestFailed: Array<{ request: Request; response: any }>;
-        requestSucceeded: Array<{ request: Request; response: any }>;
-        requestPrevented: Array<{ request: Request; response: any }>;
+        prepareRequest: FetchRequestInterface[];
+        requestStarted: FetchRequestInterface[];
+        requestFinished: FetchRequestInterface[];
+        requestErrored: Array<{ request: FetchRequestInterface; error: Error }>;
+        requestFailed: Array<{ request: FetchRequestInterface; response: any }>;
+        requestSucceeded: Array<{ request: FetchRequestInterface; response: any }>;
+        requestPrevented: Array<{ request: FetchRequestInterface; response: any }>;
     } = {
             prepareRequest: [],
             requestStarted: [],
@@ -21,31 +21,31 @@ export class MockFetchDelegate implements FetchDelegateInterface {
             requestPrevented: []
         };
 
-    prepareRequest(request: Request): void {
+    prepareRequest(request: FetchRequestInterface): void {
         this.calls.prepareRequest.push(request);
     }
 
-    requestStarted(request: Request): void {
+    requestStarted(request: FetchRequestInterface): void {
         this.calls.requestStarted.push(request);
     }
 
-    requestFinished(request: Request): void {
+    requestFinished(request: FetchRequestInterface): void {
         this.calls.requestFinished.push(request);
     }
 
-    requestErrored(request: Request, error: Error): void {
+    requestErrored(request: FetchRequestInterface, error: Error): void {
         this.calls.requestErrored.push({ request, error });
     }
 
-    requestFailedWithResponse(request: Request, response: any): void {
+    requestFailedWithResponse(request: FetchRequestInterface, response: any): void {
         this.calls.requestFailed.push({ request, response });
     }
 
-    requestSucceededWithResponse(request: Request, response: any): void {
+    requestSucceededWithResponse(request: FetchRequestInterface, response: any): void {
         this.calls.requestSucceeded.push({ request, response });
     }
 
-    requestPreventedHandlingResponse(request: Request, response: any): void {
+    requestPreventedHandlingResponse(request: FetchRequestInterface, response: any): void {
         this.calls.requestPrevented.push({ request, response });
     }
 

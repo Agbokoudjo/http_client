@@ -13,15 +13,6 @@ import { FetchRequest } from "../core/FetchRequest";
 import { RequestType } from "../types";
 
 export interface AuthRefreshSubscriberOptions {
-    /** The dispatcher the replayed request goes through (the one this subscriber is added to). */
-    dispatcher: EventDispatcherInterface;
-    /**
-     * Gets a new token. Called once at a time, however many requests receive a 401 together.
-     * May return the new token (then the subscriber puts it on the replayed request itself),
-     * or nothing (then the replay is sent without the auth header, so that `AuthSubscriber`
-     * adds the new token it reads from your store).
-     */
-    refresh: () => string | null | undefined | void | Promise<string | null | undefined | void>;
     /** Status codes that trigger a refresh. Default [401]. */
     statusCodes?: number[];
     /** Auth header name, removed from the replay. Default "Authorization". */
@@ -30,10 +21,6 @@ export interface AuthRefreshSubscriberOptions {
     scheme?: string;
     /** Origins concerned. Default: every origin. */
     origins?: string[];
-    /** Delegate used by the replayed request. Default: the silent DefaultFetchDelegate. */
-    delegate?: FetchDelegateInterface;
-    /** Called when `refresh` fails (log the user out, go to the login page…). The 401 response is then returned as is. */
-    onRefreshFailed?: (error: unknown) => void;
     /**
      * Priority of the RESPONSE listener. Default -5: after CircuitBreakerSubscriber (0), so the
      * circuit has already recorded the first answer, and before CacheSubscriber (-10), so the cache
@@ -73,8 +60,25 @@ export class AuthRefreshSubscriber implements EventSubscriberInterface {
     private lastToken: string | undefined;
     private refreshing: Promise<string | undefined> | null = null;
 
-    constructor(private readonly options: AuthRefreshSubscriberOptions) {
-        this.dispatcher = options.dispatcher;
+    /**
+     * 
+     * @param options AuthRefreshSubscriberOptions
+     * @param _dispatcher The dispatcher the replayed request goes through (the one this subscriber is added to).
+     * @param refresh Gets a new token. Called once at a time, however many requests receive a 401 together.
+     * May return the new token (then the subscriber puts it on the replayed request itself),
+     * or nothing (then the replay is sent without the auth header, so that `AuthSubscriber`
+     * adds the new token it reads from your store).
+     * @param delegate Delegate used by the replayed request. Default: the silent DefaultFetchDelegate. 
+     * @param onRefreshFailed  Called when `refresh` fails (log the user out, go to the login page…). The 401 response is then returned as is.
+     */
+    constructor(
+        private readonly options: AuthRefreshSubscriberOptions,
+        _dispatcher: EventDispatcherInterface,
+        private refresh: () => string | null | undefined | void | Promise<string | null | undefined | void>,
+        private delegate?: FetchDelegateInterface,
+        private onRefreshFailed?: (error: unknown) => void
+        ) {
+        this.dispatcher = _dispatcher;
         this.statusCodes = new Set(options.statusCodes ?? [401]);
         this.header = options.header ?? 'Authorization';
         this.scheme = options.scheme ?? 'Bearer';
@@ -113,12 +117,12 @@ export class AuthRefreshSubscriber implements EventSubscriberInterface {
             try {
                 token = await this.refreshOnce();
             } catch (error) {
-                try { this.options.onRefreshFailed?.(error); } catch { /* observer errors never break a request */ }
+                try { this.onRefreshFailed?.(error); } catch { /* observer errors never break a request */ }
                 return; // the caller receives the 401
             }
         }
 
-        const replay = new FetchRequest(this.options.delegate, this.dispatcher, this.replayOptions(options, token), RequestType.SUB);
+        const replay = new FetchRequest(this.delegate, this.dispatcher, this.replayOptions(options, token), RequestType.SUB);
         this.replays.add(replay);
         event.setResponse(await replay.handle());
     }
@@ -128,7 +132,7 @@ export class AuthRefreshSubscriber implements EventSubscriberInterface {
         if (!this.refreshing) {
             this.refreshing = (async () => {
                 try {
-                    const token = (await this.options.refresh()) || undefined;
+                    const token = (await this.refresh()) || undefined;
                     this.lastToken = token;
                     this.generation++;
                     return token;

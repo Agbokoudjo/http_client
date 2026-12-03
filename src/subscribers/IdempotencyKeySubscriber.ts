@@ -14,8 +14,6 @@ export interface IdempotencyKeySubscriberOptions {
     methods?: string[];
     /** Header name. Default "Idempotency-Key". */
     header?: string;
-    /** Key generator. Default: crypto.randomUUID(). */
-    generator?: () => string;
     /** Origins allowed to receive the key. Default: every origin. */
     origins?: string[];
     /** Listener priority (higher runs first). Default 40. */
@@ -41,10 +39,17 @@ export class IdempotencyKeySubscriber implements EventSubscriberInterface {
     private readonly origins?: string[];
     private readonly priority: number;
 
-    constructor(options: IdempotencyKeySubscriberOptions = {}) {
+    /**
+     * 
+     * @param options IdempotencyKeySubscriberOptions 
+     * @param __generator  Key generator. Default: crypto.randomUUID().
+     */
+    constructor(
+        options: IdempotencyKeySubscriberOptions = {},
+        __generator?: () => string) {
         this.methods = new Set((options.methods ?? ['POST', 'PATCH']).map((m) => m.toUpperCase()));
         this.header = options.header ?? 'Idempotency-Key';
-        this.generator = options.generator ?? (() => globalThis.crypto.randomUUID());
+        this.generator = __generator ?? (() => globalThis.crypto.randomUUID());
         this.origins = options.origins;
         this.priority = options.priority ?? 40;
     }

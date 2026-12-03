@@ -56,8 +56,6 @@ export interface CacheKeyContext {
 }
 
 export interface CacheSubscriberOptions {
-    /** Storage. Default: a new `MemoryCacheStorage` (100 entries). */
-    storage?: CacheStorageInterface;
     /** Lifetime of an entry in ms when the server gives none. Default 60000. */
     ttlMs?: number;
     /** Methods whose responses are cached. Default ['GET']. */
@@ -66,12 +64,6 @@ export interface CacheSubscriberOptions {
     respectCacheControl?: boolean;
     /** Delete the cached GET of a URL after a successful POST/PUT/PATCH/DELETE on it. Default true. */
     invalidateOnUnsafe?: boolean;
-    /**
-     * Cache key. Default `"METHOD url"`.
-     * IMPORTANT: if the response depends on who is asking (user, language…), include it here,
-     * otherwise one user's response can be served to another.
-     */
-    keyGenerator?: (context: CacheKeyContext) => string;
     /** Priority of the REQUEST/RESPONSE listeners. Default 10 / -10. */
     priority?: number;
 }
@@ -97,13 +89,23 @@ export class CacheSubscriber implements EventSubscriberInterface {
     /** Responses served from the cache: they must not be stored again. */
     private readonly served = new WeakSet<object>();
 
-    constructor(options: CacheSubscriberOptions = {}) {
-        this.storage = options.storage ?? new MemoryCacheStorage();
+    /**
+     * 
+     * @param options CacheSubscriberOptions 
+     * @param __storage Storage. Default: a new `MemoryCacheStorage` (100 entries).
+     * 
+     * @param __keyGenerator Cache key. Default `"METHOD url"`.IMPORTANT: if the response depends on who is asking (user, language…), include it here,otherwise one user's response can be served to another.
+     */
+    constructor(
+        options: CacheSubscriberOptions = {},
+        __storage?: CacheStorageInterface,
+        __keyGenerator?: (context: CacheKeyContext) => string) {
+        this.storage =__storage ?? new MemoryCacheStorage();
         this.ttlMs = options.ttlMs ?? 60_000;
         this.methods = new Set((options.methods ?? ['GET']).map((m) => m.toUpperCase()));
         this.respectCacheControl = options.respectCacheControl ?? true;
         this.invalidateOnUnsafe = options.invalidateOnUnsafe ?? true;
-        this.keyGenerator = options.keyGenerator ?? ((c) => `${c.method} ${c.url}`);
+        this.keyGenerator = __keyGenerator ?? ((c) => `${c.method} ${c.url}`);
         this.priority = options.priority ?? 10;
     }
 

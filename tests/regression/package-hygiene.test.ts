@@ -17,6 +17,9 @@ describe('package.json', () => {
         }
     });
 
+    it('R26 – "exports" lets tools read package.json (bundlers, analysers and require() need it)', () => {
+        expect(pkg.exports['./package.json']).toBe('./package.json');
+    });
     it('R15 – script paths point to existing test locations', () => {
         const m = /vitest run (tests\/\S+)/.exec(pkg.scripts['test:integration']);
         expect(m).not.toBeNull();

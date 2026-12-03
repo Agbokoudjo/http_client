@@ -42,7 +42,8 @@
     "LICENCE",
     "docs"
   ],
-  "exports": {
+   "exports": {
+    "./package.json": "./package.json",
     ".": {
       "import": {
         "types": "./dist/index.d.ts",

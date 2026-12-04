@@ -130,9 +130,6 @@ const reader = (res.data as ReadableStream).getReader();
 ```typescript
 class FetchRequest implements HttpClientInterface
 ```
-
-The main HTTP client. Extends the native `Request` class and adds the full 5-phase lifecycle event system.
-
 ### Constructor
 
 ```typescript

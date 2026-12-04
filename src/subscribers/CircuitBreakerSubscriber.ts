@@ -59,7 +59,7 @@ export class CircuitBreakerSubscriber implements EventSubscriberInterface {
 
     /**
      * 
-     * @param options 
+     * @param options  CircuitBreakerSubscriberOptions
      * @param __keyGenerator  Circuit identity. Default: the URL origin (one circuit per host).
      * @param __isFailureStatus   Which responses count as a failure. Default: status >= 500. 
      * @param __onStateChange Called on every state change (logging, metrics). Errors thrown here are ignored.

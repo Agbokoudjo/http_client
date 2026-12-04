@@ -612,7 +612,7 @@ const NETWORK_ERROR_CODES = new Set([
 /** Browser messages: Chrome "Failed to fetch", Firefox "NetworkError…", Safari "Load failed", Node "fetch failed". */
 const NETWORK_ERROR_MESSAGE = /fetch failed|failed to fetch|networkerror|load failed|network request failed/i;
 
-function isNetworkError(error: unknown): boolean {
+export function isNetworkError(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code && NETWORK_ERROR_CODES.has(code)) return true;

@@ -10,7 +10,8 @@ export {
 
 export {
     FetchRequest,
-    safeFetch
+    safeFetch,
+    isNetworkError
 } from "./FetchRequest";
 
 export type {

@@ -30,6 +30,7 @@ export interface AuthSubscriberOptions {
 /**
  * Adds an authentication header on BEFORE_SEND. Opt-in: never registered by the library.
  * A header already present on the request is kept.
+ * @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class AuthSubscriber implements EventSubscriberInterface {
     constructor(private readonly options: AuthSubscriberOptions) { }

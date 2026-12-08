@@ -21,6 +21,7 @@ export interface LoggerLike {
 /**
  * Logs one line per request when it is sent and one when it ends (status, duration, error).
  * Headers and bodies are never logged. Opt-in: never registered by the library.
+ * @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class LoggerSubscriber implements EventSubscriberInterface {
     private readonly startedAt = new WeakMap<FetchRequestInterface, number>();

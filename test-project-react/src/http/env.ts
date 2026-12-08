@@ -1,5 +1,5 @@
 /** Where the test API listens. The page runs on another origin, so every call is a real CORS call. */
-export const API = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100';
+export const API = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3200';
 export const api = (path: string) => `${API}${path}`;
 
 export interface ServerState {

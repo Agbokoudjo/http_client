@@ -116,6 +116,19 @@ export class CacheSubscriber implements EventSubscriberInterface {
         };
     }
 
+    /**
+     * `REQUEST` listener (priority `priority`, default 10): looks for a cached answer before the request leaves.
+     *
+     * - Only the methods listed in `options.methods` are handled (default: `GET`); any other method is ignored.
+     * - Builds the cache key with the key generator, and remembers it for this request so that
+     *   {@link CacheSubscriber.onResponse} can store the answer under the same key.
+     * - On a fresh entry, short-circuits the request with `event.resolve(...)`: no network call is made,
+     *   and the later events (`RESPONSE`, `TERMINATE`) still fire.
+     * - An expired entry is deleted and the request goes on to the network.
+     * - A failing storage never breaks the request: the error is swallowed and the request proceeds as a cache miss.
+     *
+     * @param event The `REQUEST` event of the current request.
+     */
     async onRequest(event: FetchRequestEvent): Promise<void> {
         const options = event.getFetchOptions();
         const method = (options.methodSend ?? 'GET').toUpperCase();

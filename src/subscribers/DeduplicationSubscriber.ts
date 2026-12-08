@@ -50,6 +50,7 @@ interface Flight {
  * - Followers receive the same response object: treat `response.data` as read-only.
  * - A follower that was cancelled while waiting is rejected as cancelled; an explicit `signal`
  *   given by the caller also interrupts the wait at once.
+ * @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class DeduplicationSubscriber implements EventSubscriberInterface {
     private readonly methods: Set<string>;
@@ -85,6 +86,25 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
         return this.inFlight.size;
     }
 
+    /**
+     * `REQUEST` listener (priority `priority`, default 8): merges identical requests that are in flight at the same time.
+     *
+     * - Only main requests are handled: a sub request (for example the replay made by `AuthRefreshSubscriber`)
+     *   is ignored, otherwise it would wait for the request that is waiting for it (deadlock).
+     * - Only the methods listed in `options.methods` are handled (default: `GET` and `HEAD`).
+     * - The request identity comes from the key generator (default: `"METHOD url"`, the final URL after `ScopingSubscriber`).
+     * - If no identical request is in flight, this request becomes the *leader*: it is registered and goes to the network.
+     * - Otherwise it becomes a *follower* and waits for the leader:
+     *   - it is rejected as cancelled if it was cancelled, or if its own `signal` was aborted, while waiting;
+     *   - it is resolved with the leader's response (a 4xx or 5xx answer is a response too), with no network call;
+     *   - it is rejected with the leader's error if the leader failed;
+     *   - if the leader was cancelled, the follower looks again: it waits for the request that took over,
+     *     or becomes the new leader itself.
+     *
+     * Nothing is kept once the leader has ended: keeping a response for later is the job of `CacheSubscriber`.
+     *
+     * @param event The `REQUEST` event of the current request.
+     */
     async onRequest(event: FetchRequestEvent): Promise<void> {
         // Sub requests (for example the replay made by AuthRefreshSubscriber) are internal: they never
         // wait for, nor stand in for, the main request that created them.
@@ -119,7 +139,21 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
         this.leaders.set(request, flight);
     }
 
-    /** The final outcome of the leader (TERMINATE always fires, whatever happened). */
+    /**
+     * `TERMINATE` listener (priority 100, early because followers are waiting): ends the flight of a leader.
+     *
+     * - `TERMINATE` always fires, whether the request succeeded, failed or was cancelled.
+     * - Requests that were not leaders (followers, methods that are not merged, sub requests) are ignored.
+     * - The flight is removed before the followers are released, so a request that arrives right after
+     *   becomes a new leader instead of following a request that has already ended. The removal is skipped
+     *   if the key now belongs to a newer flight (a follower that took over).
+     * - With a response (including 4xx and 5xx), the followers are released with that response.
+     * - Without a response, they are released with the error and a `cancelled` flag, true when the leader's `signal`
+     *   was aborted or the request was cancelled, which tells them to take over instead of failing.
+     *
+     * @param event The `TERMINATE` event of the leader request.
+     * The final outcome of the leader (TERMINATE always fires, whatever happened). 
+     */
     onTerminate(event: TerminateEvent): void {
         const request = event.getRequest();
         const flight = this.leaders.get(request);

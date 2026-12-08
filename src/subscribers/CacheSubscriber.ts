@@ -149,6 +149,21 @@ export class CacheSubscriber implements EventSubscriberInterface {
         } catch { /* a broken cache must not break the request */ }
     }
 
+    /**
+     * `RESPONSE` listener (priority `-priority`, default -10): stores the answer, or invalidates stale entries.
+     *
+     * - Invalidation: after a successful `POST`, `PUT`, `PATCH` or `DELETE` (when `options.invalidateOnUnsafe`
+     *   is `true`, the default), the cached `GET` entry for the same URL is deleted and nothing is stored.
+     * - Storage: a successful answer to a request seen by {@link CacheSubscriber.onRequest} is stored
+     *   for the computed time to live (see `resolveTtl`).
+     * - Never stored: failed answers (non-2xx), answers that were themselves served from the cache,
+     *   streamed bodies (`ReadableStream`, not replayable), and answers with a time to live of 0 or less.
+     * - With `options.respectCacheControl` (default `true`), `Cache-Control: no-store`, `no-cache` or `private`
+     *   disables storage and `max-age=N` sets the time to live to N seconds; otherwise `options.ttlMs` applies (default 60 000 ms).
+     * - Storage errors are ignored: caching is best effort and never changes the answer returned to the caller.
+     *
+     * @param event The `RESPONSE` event of the current request.
+     */
     async onResponse(event: FetchResponseEvent): Promise<void> {
         const request = event.getRequest();
         const response = event.getResponse();

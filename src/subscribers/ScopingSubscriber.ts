@@ -30,6 +30,7 @@ export interface ScopingSubscriberOptions {
  * // then use  url: 'users'  →  https://api.x.com/v1/users
  * ```
  * Note: `'/users'` (leading slash) replaces the base path, `'users'` keeps it.
+ *  @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class ScopingSubscriber implements EventSubscriberInterface {
     private readonly base: URL;

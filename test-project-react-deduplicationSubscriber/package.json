@@ -1,0 +1,27 @@
+{
+  "name": "http-client-test-project-react-deduplication-subscriber",
+  "private": true,
+  "type": "module",
+  "description": "Learn DeduplicationSubscriber of @wlindabla/http_client with a small React page: one example per behaviour.",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "server": "node server/server.mjs",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@wlindabla/event_dispatcher": "^1.2.5",
+    "@wlindabla/http_client": "file:wlindabla-http_client-3.0.0.tgz",
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "latest",
+    "playwright": "latest",
+    "typescript": "~5.9.0",
+    "vite": "latest"
+  }
+}

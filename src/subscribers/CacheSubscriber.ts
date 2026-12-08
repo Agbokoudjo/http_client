@@ -74,6 +74,7 @@ const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
  * HTTP response cache. Opt-in: never registered by the library.
  * A hit short-circuits the request (no network); the cache never makes a request fail:
  * a storage error is ignored.
+ *  @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class CacheSubscriber implements EventSubscriberInterface {
     private readonly storage: CacheStorageInterface;

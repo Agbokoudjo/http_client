@@ -107,7 +107,7 @@ export abstract class FetchResponse<T extends FetchBodyData = unknown> extends M
         super(_response);
     }
 
-     public get originalResponse():Response{
+    public get originalResponse():Response{
         return this._response ;
      }
 
@@ -124,7 +124,7 @@ export abstract class FetchResponse<T extends FetchBodyData = unknown> extends M
     }
 
     get contentType(): string {
-        return this.header("Content-Type") || "";
+        return responseContentType(this.response);
     }
 
     get headers(): Headers { return this.response.headers; }
@@ -155,7 +155,7 @@ export class HttpResponse<T extends FetchBodyData = unknown> extends FetchRespon
 }
 
 export function guardAgainstUnexpectedRedirect(responseType: HttpResponseType, response: Response): void {
-    const contentType = response.headers.get("content-type") ?? "";
+    const contentType = responseContentType(response);
     const isRawRedirectStatus = response.status >= 300 && response.status < 400;
     const wasAutoFollowed = response.redirected;
 
@@ -263,7 +263,7 @@ export async function responseTypeHandle<K extends HttpResponseType>(
 export async function parseHttpErrorResponse<K extends HttpResponseType>(
     response: Response
 ): Promise<FetchResponseInterface<ResponseTypeMap[K]>> {
-    const contentType = (response.headers.get("content-type") ?? "").trim().toLowerCase();
+    const contentType = responseContentType(response);
 
     if (isJSONResponse(contentType)) {
 
@@ -274,8 +274,8 @@ export async function parseHttpErrorResponse<K extends HttpResponseType>(
         return await responseTypeHandle("text" as K, response);
     }
      
-    if (isXmlContentType(responseContentType(response))) {
-        const fallback = response.clone(); // un corps ne peut être lu qu'une fois
+    if (isXmlContentType(contentType)) {
+        const fallback = response.clone(); // a body can only be read once
         try {
             return await responseTypeHandle("xml" as K, response);
         } catch (error) {

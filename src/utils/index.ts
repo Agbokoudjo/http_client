@@ -52,9 +52,41 @@ export function isXmlContentType(mime: string): boolean {
   return mime === 'application/xml' || mime === 'text/xml' || mime.endsWith('+xml');
 }
 
+export function responseCharset(response: Response): string {
+    const contentType = response.headers.get('content-type') ?? '';
+    return /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType)?.[1]?.toLowerCase() ?? '';
+}
+
+function detectBom(bytes: Uint8Array): string {
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+    return '';
+}
+
+function xmlDeclarationEncoding(bytes: Uint8Array): string {
+    const head = String.fromCharCode(...bytes.subarray(0, 200));
+    return /^<\?xml\s[^>]*?encoding\s*=\s*["']([\w.:-]+)["']/.exec(head)?.[1] ?? '';
+}
+
+async function readXmlText(response: Response): Promise<string> {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const charset = detectBom(bytes)
+        || responseCharset(response)
+        || xmlDeclarationEncoding(bytes)
+        || 'utf-8';
+
+    let decoder: TextDecoder;
+    try {
+        decoder = new TextDecoder(charset);
+    } catch {
+        throw new SyntaxError(`Unsupported XML charset "${charset}"`);
+    }
+    return decoder.decode(bytes);
+}
 
 export async function responseXml(response: Response): Promise<XMLDocument | ''> {
-    const raw = await response.text();
+    const raw = await readXmlText(response);
     if (raw === '') return '';
 
     const mime = responseContentType(response);

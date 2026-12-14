@@ -34,6 +34,70 @@ export function isJSONResponse(contentTypeResponse: string = ""): boolean {
             || contentType.endsWith("+json"));
 }
 
+export async function responseJson(response:Response):Promise<any>{
+    // An empty body without Content-Length (chunked, proxies) is not an error:
+    // same result as the Content-Length: 0 case above.
+    const raw = await response.text();
+    return raw === '' ? '' : JSON.parse(raw)
+}
+
+export function responseContentType(response: Response): string {
+  if (response.headers.get('content-length') === '0') return '';
+  const contentType = response.headers.get('content-type') ?? '';
+  return contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+}
+
+/** application/xml, text/xml and all suffix +xml (RFC 7303). */
+export function isXmlContentType(mime: string): boolean {
+  return mime === 'application/xml' || mime === 'text/xml' || mime.endsWith('+xml');
+}
+
+
+export async function responseXml(response: Response): Promise<XMLDocument | ''> {
+    const raw = await response.text();
+    if (raw === '') return '';
+
+    const mime = responseContentType(response);
+    if (!isXmlContentType(mime)) {
+        throw new SyntaxError(`Expected an XML response, received "${mime || 'unknown content-type'}"`);
+    }
+
+    if (/<!DOCTYPE/i.test(raw)) {
+        throw new SyntaxError('DOCTYPE is not allowed in XML responses');
+    }
+
+    const { SyntaxValidator } = await import('fast-xml-validator');
+    try {
+        SyntaxValidator.validate(raw); 
+    } catch (error) {
+        throw new SyntaxError(`Invalid XML: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    const document = await parseXmlDocument(raw);
+    if (document.getElementsByTagName('parsererror').length > 0) {
+        throw new SyntaxError('Invalid XML document');
+    }
+    return document as XMLDocument;
+}
+
+async function parseXmlDocument(raw: string): Promise<Document> {
+    if (typeof globalThis.DOMParser !== 'undefined') {
+        return new globalThis.DOMParser().parseFromString(raw, 'application/xml');
+    }
+
+    const { DOMParser: NodeDOMParser } = await import('@xmldom/xmldom');
+    try {
+        const parser = new NodeDOMParser({
+            onError: (level, message) => {
+                if (level !== 'warning') throw new Error(message);
+            },
+        });
+        return parser.parseFromString(raw, 'application/xml') as unknown as Document;
+    } catch (error) {
+        throw new SyntaxError(`Invalid XML: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
 export type MappedHttpStatus = 'success' | 'info' | 'warning' | 'error' | 'redirect';
 
 export function mapStatusToResponseType(statusCode: number): MappedHttpStatus {

@@ -24,7 +24,11 @@ import {
     isClientError,
     isServerError,
     isHTMLResponse,
-    isJSONResponse
+    isJSONResponse,
+    responseJson,
+    responseXml, 
+    responseContentType ,
+    isXmlContentType
 } from "../utils";
 
 import { HttpRedirectResponseError } from "../exceptions";
@@ -210,7 +214,7 @@ export function guardAgainstUnexpectedRedirect(responseType: HttpResponseType, r
  * jsonResult.data // Type: unknown (cast as needed)
  * ```
  */
-export async function responseTypeHandle<K extends HttpResponseType="json">(
+export async function responseTypeHandle<K extends HttpResponseType>(
     responseType: K,
     response: Response
 ): Promise<FetchResponseInterface<ResponseTypeMap[K]>> {
@@ -224,12 +228,7 @@ export async function responseTypeHandle<K extends HttpResponseType="json">(
 
     switch (responseType) {
         case "json":
-        {
-            // An empty body without Content-Length (chunked, proxies) is not an error:
-            // same result as the Content-Length: 0 case above.
-            const raw = await response.text();
-            return new HttpResponse(response, raw === '' ? '' : JSON.parse(raw)) as HttpResponse<ResponseTypeMap[K]>;
-        }
+            return new HttpResponse(response, await responseJson(response)) as HttpResponse<ResponseTypeMap[K]>;
 
         case "text":
             return new HttpResponse(response, await response.text()) as HttpResponse<ResponseTypeMap[K]>;
@@ -240,6 +239,9 @@ export async function responseTypeHandle<K extends HttpResponseType="json">(
         case "arrayBuffer":
             return new HttpResponse(response, await response.arrayBuffer()) as HttpResponse<ResponseTypeMap[K]>;
 
+        case "xml":
+            return new HttpResponse(response, await responseXml(response)) as HttpResponse<ResponseTypeMap[K]>;
+
         case "formData":
             return new HttpResponse(response, await response.formData()) as HttpResponse<ResponseTypeMap[K]>;
 
@@ -247,8 +249,7 @@ export async function responseTypeHandle<K extends HttpResponseType="json">(
             return new HttpResponse(response, response.body) as HttpResponse<ResponseTypeMap[K]>;
 
         default:
-            console.error(`Response type '${responseType}' is not supported`);
-            return new HttpResponse(response, response.statusText) as HttpResponse<ResponseTypeMap[K]>;
+            throw new Error(`Response type '${responseType}' is not supported`);
     }
 }
 
@@ -259,17 +260,12 @@ export async function responseTypeHandle<K extends HttpResponseType="json">(
  * @param response - The fetch Response object with error status
  * @returns Promise resolving to typed HttpResponse
  */
-export async function parseHttpErrorResponse<K extends HttpResponseType = "text">(
+export async function parseHttpErrorResponse<K extends HttpResponseType>(
     response: Response
 ): Promise<FetchResponseInterface<ResponseTypeMap[K]>> {
     const contentType = (response.headers.get("content-type") ?? "").trim().toLowerCase();
 
-    if (["application/json",
-        "application/ld+json",
-        "application/problem+json",
-        "application/vnd.api+json"].some((type) => contentType.startsWith(type))
-        || contentType.includes("json")
-        || contentType.endsWith("+json")) {
+    if (isJSONResponse(contentType)) {
 
         return await responseTypeHandle("json" as K, response);
     }
@@ -277,13 +273,15 @@ export async function parseHttpErrorResponse<K extends HttpResponseType = "text"
     if (isHTMLResponse(contentType)) {
         return await responseTypeHandle("text" as K, response);
     }
-
-    if (
-        contentType.startsWith("application/xml") ||
-        contentType.startsWith("text/xml") ||
-        contentType.includes("xml")
-    ) {
-        return await responseTypeHandle("text" as K, response);
+     
+    if (isXmlContentType(responseContentType(response))) {
+        const fallback = response.clone(); // un corps ne peut être lu qu'une fois
+        try {
+            return await responseTypeHandle("xml" as K, response);
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            return await responseTypeHandle("text" as K, fallback);
+        }
     }
 
     try {

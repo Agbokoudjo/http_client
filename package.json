@@ -42,7 +42,7 @@
     "LICENCE",
     "docs"
   ],
-   "exports": {
+  "exports": {
     "./package.json": "./package.json",
     ".": {
       "import": {
@@ -126,7 +126,9 @@
     "release": "yarn build && changeset publish"
   },
   "dependencies": {
-    "@wlindabla/event_dispatcher": "^1.2.5"
+    "@wlindabla/event_dispatcher": "^1.2.5",
+    "@xmldom/xmldom": "^0.9.12",
+    "fast-xml-validator": "^1.4.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

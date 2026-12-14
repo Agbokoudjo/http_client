@@ -78,7 +78,6 @@ export class FetchRequest implements FetchRequestInterface {
         this._abortController = new AbortController();
     }
 
-
     async handle(): Promise<FetchResponseInterface> {
         if (this._isCancelled) {
             throw new HttpFetchError("Request was cancelled", this._fetchRequestOptions.url);
@@ -109,7 +108,7 @@ export class FetchRequest implements FetchRequestInterface {
                     if (this._abortController) {
                         this._fetchRequestOptions.signal = this._abortController.signal;
                     }
-
+                    
                     fetchResponse = await safeFetch(this._fetchRequestOptions);
                 }
             }

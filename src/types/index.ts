@@ -30,6 +30,7 @@ export type ResponseTypeMap = {
     arrayBuffer: ArrayBuffer;
     formData: FormData;
     stream: ReadableStream<Uint8Array> | null;
+    xml: XMLDocument | '';
 };
 
 //Allowed HTTP methods
@@ -126,8 +127,7 @@ export interface RetryStrategyInterface {
     getDelay(context: RetryContext): number;
 }
 
-
-export type HttpResponseTypeCase = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'stream' | 'formData';
+export type HttpResponseTypeCase = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'stream' | 'formData' | 'xml';
 
 /**
  * Request types - similar to Symfony's RequestType

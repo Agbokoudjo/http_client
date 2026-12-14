@@ -122,16 +122,37 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
             const flight = this.inFlight.get(key);
             if (!flight) break; // nobody in flight: this request becomes the leader
 
+            //If a flight exists, she is a follower. wait waits for the leader's result. If you gave a signal, he can stop the wait right away.
             const outcome = await this.wait(flight, options.signal ?? undefined);
 
+            //Cancelled while pending. The follower is rejected as "cancelled by the user."
             if (outcome === 'aborted' || request.isCancelled) {
                 return event.reject(new HttpFetchError("Request was cancelled by user", url));
             }
+            /**
+             * The leader has a response. `event.resolve(...)` bypasses the follower—much like a cache hit—meaning no network activity occurs, 
+             * yet `RESPONSE` and `TERMINATE` are still triggered. A 404 or 500 status counts as a response and is therefore shared.
+             */
             if (outcome.response) return event.resolve(outcome.response);
+
+            /**
+             * The leader failed without being cancelled. `event.reject(...)` results in the same error for the follower, 
+             * and only one call took place.
+             */
             if (outcome.error !== undefined && !outcome.cancelled) return event.reject(outcome.error as Error);
             // The leader was cancelled: look again (another follower may already have taken over).
+            /**
+             * The leader was canceled. None of the three conditions apply, so the loop starts again.
+             *  Another follower may have already taken over, and we are waiting for him. 
+             * Otherwise this query becomes the leader. This is why the code is a loop and not a simple if.
+             */
         }
 
+        /**
+         * After the loop: becoming a leader. It creates a promise, retaining its resolution function (`settle`). 
+         * Then, it records this operation in `inFlight` and the request in `leaders`.
+         *  The method concludes without making a final decision: the request continues on toward the network.
+         */
         let settle!: (outcome: Outcome) => void;
         const promise = new Promise<Outcome>((resolve) => { settle = resolve; });
         const flight: Flight = { key, promise, settle };
@@ -156,17 +177,34 @@ export class DeduplicationSubscriber implements EventSubscriberInterface {
      */
     onTerminate(event: TerminateEvent): void {
         const request = event.getRequest();
-        const flight = this.leaders.get(request);
+        /**
+         * It checks whether this request was a leader. 
+         * TERMINATE is always triggered, regardless of whether the outcome is success, failure, or cancellation.
+         */
+        const flight = this.leaders.get(request); 
+
+        /**
+         * Followers, non-merged methods, and subqueries do not have a "flight" [execution context/lifecycle]. 
+         * There is nothing to be done for them.
+         */
         if (!flight) return;
 
         this.leaders.delete(request);
+        //Deletion during in-flight, provided it is still the same flight
+        // //If a follower has already taken over with another flight for the same key, it is not deleted.
         if (this.inFlight.get(flight.key) === flight) this.inFlight.delete(flight.key);
 
+       //The response is presented. It releases the followers with this response, including a 404 or 500.
         const response = event.getResponse();
         if (response) {
             flight.settle({ response: response as FetchResponseInterface });
             return;
         }
+        /**
+         * It releases the followers with an error and a `cancelled` flag—indicating a cancelled signal,
+         *  or `request.isCancelled`. This flag determines whether the followers should proceed with the
+         *  cancellation process or instead receive the error (signifying an actual failure).
+         */
         flight.settle({
             error: event.getError() ?? undefined,
             cancelled: request.getFetchRequestOptions().signal?.aborted === true || request.isCancelled,

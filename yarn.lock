@@ -307,6 +307,47 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@nodable/base-output-builder@npm:^2.0.0, @nodable/base-output-builder@npm:^2.0.1":
+  version: 2.0.1
+  resolution: "@nodable/base-output-builder@npm:2.0.1"
+  dependencies:
+    "@nodable/entities": "npm:^3.1.0"
+    is-unsafe: "npm:^2.0.3"
+    path-expression-matcher: "npm:^1.6.2"
+    strnum: "npm:^2.5.1"
+  checksum: 10c0/ae25b106a9044ea8655348d794a06513a38f10976dca9dc683d7c6614f222ae3125ef86d7f26e14b43c8ce1cf016f9c316c3e3ff17f398139f9e3a5db6a07a7a
+  languageName: node
+  linkType: hard
+
+"@nodable/compact-builder@npm:^2.0.0, @nodable/compact-builder@npm:^2.0.1":
+  version: 2.0.1
+  resolution: "@nodable/compact-builder@npm:2.0.1"
+  dependencies:
+    "@nodable/base-output-builder": "npm:^2.0.1"
+    path-expression-matcher: "npm:^1.6.2"
+  checksum: 10c0/d7fe96ab75346dfbd3a0ecdd1d0528142a1b569d29027f53ee98c6f1b8a386dc6ba504e07e89ba88c055765f71bc1267d2cbc8fa08d77be9a97f75fb2437c046
+  languageName: node
+  linkType: hard
+
+"@nodable/entities@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@nodable/entities@npm:3.1.0"
+  checksum: 10c0/a1a2a081949a72da17846dc44962dc95a2bf5268867407fc4f6b686acda4dc5e9fd85f0398999969309b9f7fe0fbe85947a91c1ddac47eba8f9b58224c36f6fb
+  languageName: node
+  linkType: hard
+
+"@nodable/flexible-xml-parser@npm:^1.11.2":
+  version: 1.11.4
+  resolution: "@nodable/flexible-xml-parser@npm:1.11.4"
+  dependencies:
+    "@nodable/base-output-builder": "npm:^2.0.1"
+    "@nodable/compact-builder": "npm:^2.0.1"
+    path-expression-matcher: "npm:^1.6.2"
+    xml-naming: "npm:^0.3.0"
+  checksum: 10c0/485ea56f9697c507c471ab62a9b1480aaba4b74cf078a42fa3a2ffd89358bd1551470823f4d54f45d7194b850b3faa100a9131a5da9ddc4e3672b47cc05caaf3
+  languageName: node
+  linkType: hard
+
 "@npmcli/agent@npm:^4.0.0":
   version: 4.0.0
   resolution: "@npmcli/agent@npm:4.0.0"
@@ -982,6 +1023,8 @@ __metadata:
     "@vitest/coverage-v8": "npm:^5.1.2"
     "@vitest/ui": "npm:^5.1.2"
     "@wlindabla/event_dispatcher": "npm:^1.2.5"
+    "@xmldom/xmldom": "npm:^0.9.12"
+    fast-xml-validator: "npm:^1.4.4"
     jsdom: "npm:^31.0.1"
     tsup: "npm:^9.0.0"
     typescript: "npm:^6.0.0"
@@ -989,6 +1032,13 @@ __metadata:
     vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
+
+"@xmldom/xmldom@npm:^0.9.12":
+  version: 0.9.12
+  resolution: "@xmldom/xmldom@npm:0.9.12"
+  checksum: 10c0/0a9ef38e203213717dde8d16c62743c26c37eb4195aeb4f286550a0aec2145c063a6c3633f253c29f75202f922d7c961d1acaad4dd93e5db1ef05c813354d178
+  languageName: node
+  linkType: hard
 
 "abbrev@npm:^4.0.0":
   version: 4.0.0
@@ -1017,6 +1067,13 @@ __metadata:
   version: 1.3.0
   resolution: "any-promise@npm:1.3.0"
   checksum: 10c0/60f0298ed34c74fef50daab88e8dab786036ed5a7fad02e012ab57e376e0a0b4b29e83b95ea9b5e7d89df762f5f25119b83e00706ecaccb22cfbacee98d74889
+  languageName: node
+  linkType: hard
+
+"anynum@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "anynum@npm:1.0.1"
+  checksum: 10c0/cfda92c9215722fc4b15faa33d0eb3d5dfd28fba6cb67c1f50d214feaa7ba6497814a3e110777853585de6d91c8c962a1ae425b637d3598d9f9d8f6f6802e5bb
   languageName: node
   linkType: hard
 
@@ -1173,6 +1230,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"detailed-xml-validator@npm:^2.2.0":
+  version: 2.2.0
+  resolution: "detailed-xml-validator@npm:2.2.0"
+  dependencies:
+    "@nodable/base-output-builder": "npm:^2.0.0"
+    "@nodable/compact-builder": "npm:^2.0.0"
+    "@nodable/flexible-xml-parser": "npm:^1.11.2"
+  checksum: 10c0/28406467886254973495007d855318a337466fc53cda25b63ee7decfe18816d556b57ce6c80b0fa96bdc95979e0321385e528dc4fad52111c1110b9362e2335f
+  languageName: node
+  linkType: hard
+
 "detect-libc@npm:^2.0.3":
   version: 2.1.2
   resolution: "detect-libc@npm:2.1.2"
@@ -1326,6 +1394,17 @@ __metadata:
   version: 3.1.3
   resolution: "exponential-backoff@npm:3.1.3"
   checksum: 10c0/77e3ae682b7b1f4972f563c6dbcd2b0d54ac679e62d5d32f3e5085feba20483cf28bd505543f520e287a56d4d55a28d7874299941faf637e779a1aa5994d1267
+  languageName: node
+  linkType: hard
+
+"fast-xml-validator@npm:^1.4.4":
+  version: 1.4.4
+  resolution: "fast-xml-validator@npm:1.4.4"
+  dependencies:
+    detailed-xml-validator: "npm:^2.2.0"
+    path-expression-matcher: "npm:^1.6.2"
+    xml-naming: "npm:^0.3.0"
+  checksum: 10c0/0227e463ea8e6af4f5557d26015105b5820e16658a315f72dfa0ebe7254159a75fd4f96fd7b9e02ece50fc14dfcef5217af3e08bff14157557f4529b2eea7683
   languageName: node
   linkType: hard
 
@@ -1499,6 +1578,13 @@ __metadata:
   version: 1.0.1
   resolution: "is-potential-custom-element-name@npm:1.0.1"
   checksum: 10c0/b73e2f22bc863b0939941d369486d308b43d7aef1f9439705e3582bfccaa4516406865e32c968a35f97a99396dac84e2624e67b0a16b0a15086a785e16ce7db9
+  languageName: node
+  linkType: hard
+
+"is-unsafe@npm:^2.0.3":
+  version: 2.0.3
+  resolution: "is-unsafe@npm:2.0.3"
+  checksum: 10c0/509ee09ccaa2613c95e3625c39be029fc8838cce29e1582a560d7f11291516cfad55178efbb1062ac50267064a08ce8c724757d0b90c6b45d6ee5e4b121d45a6
   languageName: node
   linkType: hard
 
@@ -1969,6 +2055,13 @@ __metadata:
   dependencies:
     entities: "npm:^9.0.0"
   checksum: 10c0/b0c248e09baf90ad137ccc3542ecb6d942b6b98e38cd693da20b392d6d440ac4475dbf97fa58eecd01bbaadba39b738d88c6dfce5d8ae2681ef561e0481e69a7
+  languageName: node
+  linkType: hard
+
+"path-expression-matcher@npm:^1.6.2":
+  version: 1.6.2
+  resolution: "path-expression-matcher@npm:1.6.2"
+  checksum: 10c0/8241302f563de367a81acacd417055a22dd3792a84700569dc2a7888da31aa18eb01131c55f05200c92790b6c45b01fee1984b02540cc5f15726ba1b73a8a075
   languageName: node
   linkType: hard
 
@@ -2452,6 +2545,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"strnum@npm:^2.5.1":
+  version: 2.5.1
+  resolution: "strnum@npm:2.5.1"
+  dependencies:
+    anynum: "npm:^1.0.1"
+  checksum: 10c0/8624abed504759ec6f3e1511823c15f39ab3161a9f7c5905fed54d95c4e5a41e02e2e9fb538da3ed6c6f667a978df9c4456aed8146ddfb7b2790001cd2afda7c
+  languageName: node
+  linkType: hard
+
 "sucrase@npm:^3.35.1":
   version: 3.35.1
   resolution: "sucrase@npm:3.35.1"
@@ -2881,6 +2983,13 @@ __metadata:
   version: 5.0.0
   resolution: "xml-name-validator@npm:5.0.0"
   checksum: 10c0/3fcf44e7b73fb18be917fdd4ccffff3639373c7cb83f8fc35df6001fecba7942f1dbead29d91ebb8315e2f2ff786b508f0c9dc0215b6353f9983c6b7d62cb1f5
+  languageName: node
+  linkType: hard
+
+"xml-naming@npm:^0.3.0":
+  version: 0.3.1
+  resolution: "xml-naming@npm:0.3.1"
+  checksum: 10c0/c593c86a50ad6ce94f15cac7998787decf937d01aba8b4ba70d8afa7fa8f7f4fbbbe6abe1db8868338044dd4510b07926228597ba7d22d3edc15d1ccf2cf6b73
   languageName: node
   linkType: hard
 

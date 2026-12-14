@@ -45,6 +45,7 @@ interface InFlight {
  *
  * Failures = responses matching `isFailureStatus`, timeouts and network errors.
  * Not failures: a cancellation by the caller, 4xx responses, errors raised by other listeners.
+ * @author AGBOKOUDJO Franck <internationaleswebservices@gmail.com>
  */
 export class CircuitBreakerSubscriber implements EventSubscriberInterface {
     private readonly circuits = new Map<string, Circuit>();

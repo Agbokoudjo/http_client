@@ -69,20 +69,33 @@ function xmlDeclarationEncoding(bytes: Uint8Array): string {
     return /^<\?xml\s[^>]*?encoding\s*=\s*["']([\w.:-]+)["']/.exec(head)?.[1] ?? '';
 }
 
+function detectUtf16WithoutBom(bytes: Uint8Array): string {
+    if (bytes[0] === 0x3c && bytes[1] === 0x00) return 'utf-16le';
+    if (bytes[0] === 0x00 && bytes[1] === 0x3c) return 'utf-16be';
+    return '';
+}
+
+function createDecoder(...charsets: string[]): TextDecoder {
+    for (const charset of charsets) {
+        if (!charset) continue;
+        try {
+            return new TextDecoder(charset);
+        } catch {
+           // unknown encoding: trying the next one
+        }
+    }
+
+    return new TextDecoder('utf-8');
+}
+
 async function readXmlText(response: Response): Promise<string> {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    const charset = detectBom(bytes)
-        || responseCharset(response)
-        || xmlDeclarationEncoding(bytes)
-        || 'utf-8';
-
-    let decoder: TextDecoder;
-    try {
-        decoder = new TextDecoder(charset);
-    } catch {
-        throw new SyntaxError(`Unsupported XML charset "${charset}"`);
-    }
-    return decoder.decode(bytes);
+    return createDecoder(
+        detectBom(bytes),
+        detectUtf16WithoutBom(bytes),
+        responseCharset(response),
+        xmlDeclarationEncoding(bytes),
+    ).decode(bytes);
 }
 
 export async function responseXml(response: Response): Promise<XMLDocument | ''> {
